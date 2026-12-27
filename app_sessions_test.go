@@ -66,7 +66,7 @@ func (r *sessRecorder) exitsFor(id string) []map[string]any {
 func newSessTestApp(t *testing.T) (*App, *sessRecorder) {
 	t.Helper()
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_NO_SEED", "1")
+	t.Setenv("SSH_GATE_NO_SEED", "1")
 	app := NewApp()
 	rec := &sessRecorder{}
 	app.emit = rec.emit

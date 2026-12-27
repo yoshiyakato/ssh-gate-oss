@@ -33,7 +33,7 @@ func TestRunHeadlessSetAdminPassword(t *testing.T) {
 	if code := runHeadlessWith(context.Background(), CLIOptions{Headless: true, SetAdminPassword: true}, fstest.MapFS{}, h.deps); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.errOut.String())
 	}
-	path := filepath.Join(os.Getenv("SSH_GETE_CONFIG_DIR"), "admin-password")
+	path := filepath.Join(os.Getenv("SSH_GATE_CONFIG_DIR"), "admin-password")
 	h2, _, err := readAdminPasswordFile(path)
 	if err != nil || !h2.verify(pw) {
 		t.Fatalf("stored hash: %v", err)

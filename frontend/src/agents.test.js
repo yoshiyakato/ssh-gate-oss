@@ -148,10 +148,10 @@ describe('pure helpers', () => {
     const mcp = { port: 9000, mcpPath: '/mcp' };
     const placeholder = JSON.parse(claudeConfigExample(mcp, '', tFor('en')));
     expect(placeholder).toEqual({
-      mcpServers: { 'ssh-gete': { type: 'http', url: 'http://127.0.0.1:9000/mcp', headers: { Authorization: 'Bearer <agent token>' } } },
+      mcpServers: { 'ssh-gate': { type: 'http', url: 'http://127.0.0.1:9000/mcp', headers: { Authorization: 'Bearer <agent token>' } } },
     });
     const filled = JSON.parse(claudeConfigExample(mcp, SECRET, tFor('ja')));
-    expect(filled.mcpServers['ssh-gete'].headers.Authorization).toBe(`Bearer ${SECRET}`);
+    expect(filled.mcpServers['ssh-gate'].headers.Authorization).toBe(`Bearer ${SECRET}`);
   });
 });
 
@@ -285,29 +285,29 @@ describe('issuing a token', () => {
     const ctx = makeCtx('ja');
     ctx.state.settingsMcp = {
       localURL: 'http://127.0.0.1:8787/mcp', lanURL: 'http://192.0.2.7:8787/mcp', lanReachable: true,
-      bearerEnabled: true, hostOS: 'darwin', cliPath: '/Applications/ssh-gete.app/Contents/MacOS/ssh-gete',
-      dataDir: '/Users/me/Library/Application Support/ssh-gete',
+      bearerEnabled: true, hostOS: 'darwin', cliPath: '/Applications/ssh-gate.app/Contents/MacOS/ssh-gate',
+      dataDir: '/Users/me/Library/Application Support/ssh-gate',
     };
     await mount(ctx);
     const cli = () => document.querySelector('.agents-cli-commands');
     expect([...cli().querySelectorAll('[data-os]')].map((row) => row.dataset.os)).toEqual(['darwin', 'linux', 'windows']);
     expect(cli().querySelector('[data-os="darwin"] code').textContent)
-      .toBe("/Applications/ssh-gete.app/Contents/MacOS/ssh-gete --data-dir '/Users/me/Library/Application Support/ssh-gete' --issue-agent-token '<エージェント名>'");
+      .toBe("/Applications/ssh-gate.app/Contents/MacOS/ssh-gate --data-dir '/Users/me/Library/Application Support/ssh-gate' --issue-agent-token '<エージェント名>'");
     // Typing a name updates the commands.
     const input = document.querySelector('#agents-issue-name');
     input.value = 'codex';
     handleAgentsInput({ target: input });
-    expect(cli().querySelector('[data-os="linux"] code').textContent).toBe('ssh-gete --issue-agent-token codex');
+    expect(cli().querySelector('[data-os="linux"] code').textContent).toBe('ssh-gate --issue-agent-token codex');
 
     App.IssueAgentToken.mockResolvedValue({ ok: true, message: 'ok', token: SECRET });
     await issue(ctx, 'codex');
     await flush();
     const add = document.querySelector('#agents-add-code').textContent;
-    expect(add).toBe(`claude mcp add --transport http ssh-gete http://192.0.2.7:8787/mcp --header "Authorization: Bearer ${SECRET}"`);
+    expect(add).toBe(`claude mcp add --transport http ssh-gate http://192.0.2.7:8787/mcp --header "Authorization: Bearer ${SECRET}"`);
     await handleAgentsClick(click('.agents-add-command [data-action="agents-copy-cmd"]'), ctx);
     expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(add);
     await handleAgentsClick(click('.agents-cli-commands [data-os="windows"] [data-action="agents-copy-cmd"]'), ctx);
-    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("& 'ssh-gete.exe' --issue-agent-token 'codex' | Write-Output");
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("& 'ssh-gate.exe' --issue-agent-token 'codex' | Write-Output");
     forgetIssuedAgentToken();
     expect(document.body.innerHTML).not.toContain(SECRET);
   });
@@ -328,7 +328,7 @@ describe('issuing a token', () => {
     await mount(ctx);
     await handleAgentsClick(click('[data-action="agents-copy-config"]'), ctx);
     const copied = navigator.clipboard.writeText.mock.calls[0][0];
-    expect(JSON.parse(copied).mcpServers['ssh-gete'].headers.Authorization).toBe('Bearer <agent token>');
+    expect(JSON.parse(copied).mcpServers['ssh-gate'].headers.Authorization).toBe('Bearer <agent token>');
   });
 
   it('rejects an empty name without calling the backend', async () => {

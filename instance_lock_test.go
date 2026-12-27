@@ -30,7 +30,7 @@ func TestInstanceLock(t *testing.T) {
 
 	// A file left behind by a crashed process (any content, even a live
 	// PID such as our own) does not block: only a held OS lock does.
-	path := filepath.Join(dir, "ssh-gete.lock")
+	path := filepath.Join(dir, "ssh-gate.lock")
 	if err := os.WriteFile(path, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -50,8 +50,8 @@ func TestInstanceLock(t *testing.T) {
 // The lock is held across processes and released by the OS when the holder
 // dies (no stale lock after a crash).
 func TestInstanceLockAcrossProcesses(t *testing.T) {
-	if os.Getenv("SSH_GETE_LOCK_CHILD") != "" {
-		if _, err := acquireInstanceLock(os.Getenv("SSH_GETE_LOCK_CHILD")); err != nil {
+	if os.Getenv("SSH_GATE_LOCK_CHILD") != "" {
+		if _, err := acquireInstanceLock(os.Getenv("SSH_GATE_LOCK_CHILD")); err != nil {
 			os.Exit(3)
 		}
 		os.Stdout.WriteString("locked\n")
@@ -59,7 +59,7 @@ func TestInstanceLockAcrossProcesses(t *testing.T) {
 	}
 	dir := t.TempDir()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestInstanceLockAcrossProcesses$")
-	cmd.Env = append(os.Environ(), "SSH_GETE_LOCK_CHILD="+dir)
+	cmd.Env = append(os.Environ(), "SSH_GATE_LOCK_CHILD="+dir)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

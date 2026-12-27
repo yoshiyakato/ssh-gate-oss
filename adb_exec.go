@@ -1,7 +1,7 @@
 package main
 
 // adb connections (docs/spec/phase8-adb.md): an Android device attached to
-// the PC that runs ssh-gete (USB, or adb over TCP/IP) is operated through the
+// the PC that runs ssh-gate (USB, or adb over TCP/IP) is operated through the
 // local adb executable. Every operation is a command string in the ordinary
 // approval queue: a plain command runs as `adb -s <serial> shell <command>`,
 // and the file / package operations are "#adb ..." directives (§5.2) that the
@@ -98,7 +98,7 @@ func adbAgentErrorMessage(kind string) string {
 	case "adb_invalid":
 		return "the adb operation is invalid (bad #adb directive, path or package name)"
 	case "adb_too_large":
-		return "the file exceeds the size limit of ssh-gete"
+		return "the file exceeds the size limit of ssh-gate"
 	case "adb_local_io":
 		return "a file on the gate PC could not be read or written"
 	case "adb_bad_output":

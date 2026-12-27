@@ -19,7 +19,7 @@ import (
 )
 
 // newTestApp isolates the app from the developer's machine: config dir, home
-// (keys, known_hosts), ssh-agent and SSH_GETE_* overrides.
+// (keys, known_hosts), ssh-agent and SSH_GATE_* overrides.
 func newTestApp(t *testing.T) *App {
 	t.Helper()
 	isolateEnv(t)
@@ -31,20 +31,20 @@ func newTestApp(t *testing.T) *App {
 func isolateEnv(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("SSH_GETE_CONFIG_DIR", dir)
+	t.Setenv("SSH_GATE_CONFIG_DIR", dir)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("USERPROFILE", t.TempDir())
 	t.Setenv("SSH_AUTH_SOCK", "")
-	t.Setenv("SSH_GETE_TOKEN", "")
-	// Never the default 8787: another ssh-gete (or an older build) may be
+	t.Setenv("SSH_GATE_TOKEN", "")
+	// Never the default 8787: another ssh-gate (or an older build) may be
 	// serving it, and a test that restarts the listener (GenerateMCPToken)
 	// must not shadow it. Tests that check the env-less defaults clear this.
-	t.Setenv("SSH_GETE_MCP_ADDR", freeLoopbackAddr(t))
-	t.Setenv("SSH_GETE_STRICT_HOSTKEY", "")
-	t.Setenv("SSH_GETE_NO_SEED", "")
+	t.Setenv("SSH_GATE_MCP_ADDR", freeLoopbackAddr(t))
+	t.Setenv("SSH_GATE_STRICT_HOSTKEY", "")
+	t.Setenv("SSH_GATE_NO_SEED", "")
 	// Never touch the real keychain from tests.
-	t.Setenv("SSH_GETE_KEYRING", "memory")
-	t.Setenv("SSH_GETE_KEYRING_SERVICE", "")
+	t.Setenv("SSH_GATE_KEYRING", "memory")
+	t.Setenv("SSH_GATE_KEYRING_SERVICE", "")
 	return dir
 }
 
@@ -882,7 +882,7 @@ func TestHostKeyMismatchAlwaysRejected(t *testing.T) {
 				}
 			} else {
 				conn = addTrustedConnection(t, app, srv.Connection("lab"))
-				// The trusted key lives in ssh-gete's own known_hosts (0600),
+				// The trusted key lives in ssh-gate's own known_hosts (0600),
 				// not in the user's ~/.ssh/known_hosts.
 				path := filepath.Join(configDir, "known_hosts")
 				info, err := os.Stat(path)
@@ -1065,7 +1065,7 @@ func TestCommandTimeoutWithStreamingOutput(t *testing.T) {
 	if err == nil || classifyExecError(err) != "timeout" {
 		t.Fatalf("expected timeout, got %v", err)
 	}
-	if !strings.HasSuffix(result.Stdout, "[ssh-gete: output truncated]") {
+	if !strings.HasSuffix(result.Stdout, "[ssh-gate: output truncated]") {
 		t.Fatalf("expected truncated output marker")
 	}
 }
@@ -1106,7 +1106,7 @@ func TestSQLitePersistsCommandRequests(t *testing.T) {
 	if !strings.Contains(reloaded.requests[0].RequestedAt, "T") {
 		t.Fatalf("requestedAt must carry the date: %q", reloaded.requests[0].RequestedAt)
 	}
-	if reloaded.dbPath != filepath.Join(configDir, "ssh-gete.sqlite") {
+	if reloaded.dbPath != filepath.Join(configDir, "ssh-gate.sqlite") {
 		t.Fatalf("unexpected db path: %s", reloaded.dbPath)
 	}
 	if info, err := os.Stat(reloaded.dbPath); err == nil && info.Mode().Perm()&0o077 != 0 && os.PathSeparator == '/' {
@@ -1265,7 +1265,7 @@ func TestLegacyJSONImportedOnlyOnce(t *testing.T) {
 
 func TestMigrationFromV0Database(t *testing.T) {
 	dir := isolateEnv(t)
-	path := filepath.Join(dir, "ssh-gete.sqlite")
+	path := filepath.Join(dir, "ssh-gate.sqlite")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -1331,16 +1331,16 @@ func freeLoopbackAddr(t *testing.T) string {
 
 func TestEnvTokenIsNotPersisted(t *testing.T) {
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_TOKEN", "from-env-token")
+	t.Setenv("SSH_GATE_TOKEN", "from-env-token")
 	// SaveMCPSettings starts the listener; keep it off the default port,
-	// which a running ssh-gete (or another test binary) may hold.
-	t.Setenv("SSH_GETE_MCP_ADDR", freeLoopbackAddr(t))
+	// which a running ssh-gate (or another test binary) may hold.
+	t.Setenv("SSH_GATE_MCP_ADDR", freeLoopbackAddr(t))
 	app := NewApp()
 	if r := app.SaveMCPSettings(app.GetMCPSettings()); !r.OK {
 		t.Fatal(r.Message)
 	}
 	app.shutdown(context.Background())
-	t.Setenv("SSH_GETE_TOKEN", "")
+	t.Setenv("SSH_GATE_TOKEN", "")
 	reloaded := NewApp()
 	defer reloaded.shutdown(context.Background())
 	if reloaded.mcpToken != "" {
@@ -1462,7 +1462,7 @@ func TestApprovalTargetShowsResolvedConnectionAndFPChange(t *testing.T) {
 // removes it from Host matching, and stops MCP execution and approval.
 func TestSwitchToSerialDropsSSHAndBlocksMCP(t *testing.T) {
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_NO_SEED", "1") // the seeded connection is also 127.0.0.1
+	t.Setenv("SSH_GATE_NO_SEED", "1") // the seeded connection is also 127.0.0.1
 	app := NewApp()
 	srv := newSSHTestServer(t)
 	conn := addTrustedConnection(t, app, srv.Connection("lab"))

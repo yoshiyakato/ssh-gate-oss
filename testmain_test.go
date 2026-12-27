@@ -17,13 +17,13 @@ func TestMain(m *testing.M) {
 	if os.Getenv(fakeADBEnv) != "" {
 		os.Exit(runFakeADB(os.Args[1:], os.Stdout, os.Stderr))
 	}
-	root, err := os.MkdirTemp("", "ssh-gete-test-")
+	root, err := os.MkdirTemp("", "ssh-gate-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "create test root:", err)
 		os.Exit(1)
 	}
 	for key, sub := range map[string]string{
-		"SSH_GETE_CONFIG_DIR": "config",
+		"SSH_GATE_CONFIG_DIR": "config",
 		"HOME":                "home",
 		"USERPROFILE":         "home",
 		"XDG_CONFIG_HOME":     "xdg",
@@ -36,7 +36,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Setenv(key, dir)
 	}
-	os.Setenv("SSH_GETE_KEYRING", "memory")
+	os.Setenv("SSH_GATE_KEYRING", "memory")
 	os.Setenv("SSH_AUTH_SOCK", "")
 	code := m.Run()
 	os.RemoveAll(root)

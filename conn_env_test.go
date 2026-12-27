@@ -65,7 +65,7 @@ func TestWrapCommandForConn(t *testing.T) {
 	conn := Connection{Type: "SSH", WorkDir: "~/app's dir", PathPrepend: []string{"/opt/go/bin", "~/.local/bin"},
 		Env: []string{"ZED=last", "LANG=C.UTF-8"}}
 	got := wrapCommandForConn(conn, "go version")
-	want := `cd -- "$HOME"/'app'\''s dir' || { echo 'ssh-gete: 接続先の作業フォルダ（workDir）に移動できないため実行しませんでした' >&2; exit 201; }` + "\n" +
+	want := `cd -- "$HOME"/'app'\''s dir' || { echo 'ssh-gate: 接続先の作業フォルダ（workDir）に移動できないため実行しませんでした' >&2; exit 201; }` + "\n" +
 		`export PATH='/opt/go/bin':"$HOME"/'.local/bin':"$PATH"` + "\n" +
 		`export LANG='C.UTF-8'` + "\n" +
 		`export ZED='last'` + "\n" +

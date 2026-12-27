@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const fakeADBEnv = "SSH_GETE_FAKE_ADB_DIR"
+const fakeADBEnv = "SSH_GATE_FAKE_ADB_DIR"
 
 // fakeDevice is one attached device of the fake.
 type fakeDevice struct {

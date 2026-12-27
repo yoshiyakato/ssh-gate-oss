@@ -1598,7 +1598,7 @@ func (a *App) sendSessionLine(ctx context.Context, caller mcpCaller, g *aiLineGa
 	if !accepted {
 		release()
 		g.release(rec.RequestID)
-		return aiSendLineResult{}, newAILineError("shutting_down", "ssh-gete is shutting down", nil)
+		return aiSendLineResult{}, newAILineError("shutting_down", "ssh-gate is shutting down", nil)
 	}
 	req := draft
 	req.Status = stateAutoRunning

@@ -26,7 +26,7 @@ func init() {
 }
 
 // headlessSelectSecrets is §1.5 step 4. backend is already the effective one
-// (SSH_GETE_KEYRING over the file); secrets.file only counts with "file".
+// (SSH_GATE_KEYRING over the file); secrets.file only counts with "file".
 func headlessSelectSecrets(cfg SecretsConfig, backend, dataDir string) (SecretStore, configSecretBinder, error) {
 	file := cfg.File
 	if !strings.EqualFold(strings.TrimSpace(backend), secretBackendFile) {
@@ -105,7 +105,7 @@ func prepareHeadlessWeb(p headlessWebParams) (headlessWebPlan, error) {
 	}
 	// validateWebListen compares the Bearer with the admin token only. The
 	// admin password must not be an MCP Bearer either: the effective one
-	// (SSH_GETE_TOKEN or the saved one) or the saved one that SSH_GETE_TOKEN
+	// (SSH_GATE_TOKEN or the saved one) or the saved one that SSH_GATE_TOKEN
 	// hides now (storedMCPSecrets counts it too). A GUI on the same data
 	// directory saves the Bearer without this check.
 	for _, t := range []string{mcpToken, savedToken} {

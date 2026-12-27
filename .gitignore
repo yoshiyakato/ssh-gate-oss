@@ -7,8 +7,8 @@ frontend/wailsjs/
 frontend/node_modules/
 
 # Build artifacts (do not track compiled binaries)
-/ssh-gete
-/ssh-gete.exe
+/ssh-gate
+/ssh-gate.exe
 *.test
 
 # Local

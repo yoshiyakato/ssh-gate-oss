@@ -75,7 +75,7 @@ func TestMigrateV103DatabaseToV6(t *testing.T) {
 		t.Fatal(err)
 	}
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_NO_SEED", "1")
+	t.Setenv("SSH_GATE_NO_SEED", "1")
 	dbPath := defaultDatabasePath()
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestMigrateV103DatabaseToV6(t *testing.T) {
 // schema as before. v1.03 (schemaVersion 5) does the same to a v6 file
 // (checked by hand with the real v1.03 binary, see the merge commit).
 func TestNewerDatabaseStillRefused(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ssh-gete.sqlite")
+	path := filepath.Join(t.TempDir(), "ssh-gate.sqlite")
 	store, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)

@@ -108,7 +108,7 @@ type MCPConfig struct {
 	// MaxApprovalHours caps the approval_ttl agents may ask for (u05, 1-720).
 	MaxApprovalHours *int `yaml:"maxApprovalHours" json:"maxApprovalHours,omitempty"`
 	// TokenEnv names the variable holding the Bearer token. It is copied to
-	// SSH_GETE_TOKEN before NewApp (applyConfigEnv) and never stored.
+	// SSH_GATE_TOKEN before NewApp (applyConfigEnv) and never stored.
 	TokenEnv string `yaml:"tokenEnv" json:"-"`
 }
 
@@ -667,7 +667,7 @@ func adminPasswordPath(w WebConfig, dataDir string) string {
 	return filepath.Join(dataDir, adminPasswordFileName)
 }
 
-// secretsBackend is the effective backend: SSH_GETE_KEYRING (file / env,
+// secretsBackend is the effective backend: SSH_GATE_KEYRING (file / env,
 // and memory only in a test binary) wins over the file, for tests and
 // emergencies (§7.1, keyringEnvOverride).
 func secretsBackend(c *FileConfig) string {
@@ -681,17 +681,17 @@ func secretsBackend(c *FileConfig) string {
 }
 
 // applyConfigEnv runs before NewApp (§1.5 step 2): mcp.tokenEnv other than
-// SSH_GETE_TOKEN is copied into SSH_GETE_TOKEN so the existing env token path
+// SSH_GATE_TOKEN is copied into SSH_GATE_TOKEN so the existing env token path
 // (mcpEnvToken, never persisted) carries it.
 func applyConfigEnv(c *FileConfig) error {
-	if c == nil || c.MCP == nil || c.MCP.TokenEnv == "" || c.MCP.TokenEnv == "SSH_GETE_TOKEN" {
+	if c == nil || c.MCP == nil || c.MCP.TokenEnv == "" || c.MCP.TokenEnv == "SSH_GATE_TOKEN" {
 		return nil
 	}
 	v, ok := os.LookupEnv(c.MCP.TokenEnv)
 	if !ok || strings.TrimSpace(v) == "" {
 		return fmt.Errorf("mcp.tokenEnv の環境変数 %s が設定されていません", c.MCP.TokenEnv)
 	}
-	return os.Setenv("SSH_GETE_TOKEN", v)
+	return os.Setenv("SSH_GATE_TOKEN", v)
 }
 
 // toConnection is the entry as a new Connection, with the defaults
@@ -858,7 +858,7 @@ type ConfigApplyReport struct {
 	Pruned     []string
 	Removed    []string
 	// Notes are things the operator should know (secrets that could not be
-	// bound, SSH_GETE_MCP_ADDR winning over the file, ...).
+	// bound, SSH_GATE_MCP_ADDR winning over the file, ...).
 	Notes []string
 }
 
@@ -1068,9 +1068,9 @@ func planSteps(a *App, c *FileConfig) ([]configStep, []string, error) {
 	}
 
 	if c.MCP != nil || c.Policy != nil {
-		envAddr := strings.TrimSpace(os.Getenv("SSH_GETE_MCP_ADDR")) != ""
+		envAddr := strings.TrimSpace(os.Getenv("SSH_GATE_MCP_ADDR")) != ""
 		if envAddr && c.MCP != nil && (c.MCP.ListenAddress != nil || c.MCP.Port != nil) {
-			notes = append(notes, "SSH_GETE_MCP_ADDR が設定されているため、mcp.listenAddress / mcp.port は反映しません")
+			notes = append(notes, "SSH_GATE_MCP_ADDR が設定されているため、mcp.listenAddress / mcp.port は反映しません")
 		}
 		next := mcp
 		decide := func(kind string, item any, overlay func() []string) {

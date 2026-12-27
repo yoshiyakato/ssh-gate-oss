@@ -1530,7 +1530,7 @@ func TestMCPNeverReturnsTerminalOutput(t *testing.T) {
 	port := newFakeSerialPort()
 	withFakeSerial(t, "linux", openFake(port), nil)
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_NO_SEED", "1") // only the two rows below
+	t.Setenv("SSH_GATE_NO_SEED", "1") // only the two rows below
 	app := NewApp()
 	t.Cleanup(func() { app.shutdown(context.Background()) })
 	rec := &eventRecorder{}

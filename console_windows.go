@@ -10,7 +10,7 @@ import (
 
 // attachParentConsole gives the Windows GUI binary (linked with
 // -H windowsgui, so it starts without a console) the console of the shell
-// that started it, so `ssh-gete.exe --headless` from cmd / PowerShell shows
+// that started it, so `ssh-gate.exe --headless` from cmd / PowerShell shows
 // the banner and errors and receives Ctrl+C (phase6-headless.md §1.1).
 // Standard handles that were redirected (to a file or a pipe) are kept.
 // Without a parent console (started from Explorer) it does nothing.

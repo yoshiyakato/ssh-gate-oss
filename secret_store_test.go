@@ -205,7 +205,7 @@ func TestMemorySecretStoreConcurrent(t *testing.T) {
 func TestOSSecretStoreRoundTripAndErrors(t *testing.T) {
 	ctx := context.Background()
 	k := newFakeKeyring()
-	s := newOSSecretStoreWith("ssh-gete-test", k)
+	s := newOSSecretStoreWith("ssh-gate-test", k)
 	if _, err := s.Get(ctx, "conn/a/password"); !errors.Is(err, ErrSecretNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestOSSecretStoreRoundTripAndErrors(t *testing.T) {
 	if v, err := s.Get(ctx, "conn/a/password"); err != nil || v != "secret" {
 		t.Fatalf("get = %q, %v", v, err)
 	}
-	if k.items["ssh-gete-test:conn/a/password"] != "secret" {
+	if k.items["ssh-gate-test:conn/a/password"] != "secret" {
 		t.Fatalf("service/account not passed through: %v", k.items)
 	}
 	if err := s.Delete(ctx, "conn/a/password"); err != nil {
@@ -429,21 +429,21 @@ func TestLookupSecret(t *testing.T) {
 func TestDefaultSecretStoreFromEnv(t *testing.T) {
 	t.Setenv(keyringBackendEnv, "memory")
 	if _, ok := defaultSecretStore().(*memorySecretStore); !ok {
-		t.Fatalf("SSH_GETE_KEYRING=memory did not give the memory store")
+		t.Fatalf("SSH_GATE_KEYRING=memory did not give the memory store")
 	}
 	t.Setenv(keyringBackendEnv, "")
-	t.Setenv(keyringServiceEnv, "ssh-gete-dev")
+	t.Setenv(keyringServiceEnv, "ssh-gate-dev")
 	s, ok := defaultSecretStore().(*osSecretStore)
-	if !ok || s.service != "ssh-gete-dev" {
+	if !ok || s.service != "ssh-gate-dev" {
 		t.Fatalf("service override not applied: %#v", s)
 	}
 	t.Setenv(keyringServiceEnv, "")
-	if keyringServiceName() != "ssh-gete" {
+	if keyringServiceName() != "ssh-gate" {
 		t.Fatalf("default service = %q", keyringServiceName())
 	}
 }
 
-// E3: outside a test binary SSH_GETE_KEYRING=memory must not switch saves to
+// E3: outside a test binary SSH_GATE_KEYRING=memory must not switch saves to
 // a store that loses every password on restart.
 func TestMemoryKeyringOnlyInTestBinaries(t *testing.T) {
 	t.Setenv(keyringServiceEnv, "")

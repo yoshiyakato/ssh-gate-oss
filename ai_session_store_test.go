@@ -126,7 +126,7 @@ func TestMigrationV4ToAISessionVersion(t *testing.T) {
 	if schemaVersion < aiSessionSchemaVersion {
 		t.Skipf("schemaVersion is %d; wiring to v%d not done yet", schemaVersion, aiSessionSchemaVersion)
 	}
-	path := filepath.Join(t.TempDir(), "ssh-gete.sqlite")
+	path := filepath.Join(t.TempDir(), "ssh-gate.sqlite")
 	store, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)

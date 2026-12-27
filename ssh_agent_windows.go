@@ -29,7 +29,7 @@ func dialSSHAgent(ctx context.Context) (net.Conn, error) {
 	if !ok {
 		if raw != "" {
 			warnAgentSockOnce.Do(func() {
-				log.Printf("ssh-gete: SSH_AUTH_SOCK %q is not a named pipe; using %s", raw, windowsDefaultAgentPipe)
+				log.Printf("ssh-gate: SSH_AUTH_SOCK %q is not a named pipe; using %s", raw, windowsDefaultAgentPipe)
 			})
 		}
 		pipe = windowsDefaultAgentPipe

@@ -2,7 +2,7 @@
 
 // The headless-only build (phase6-headless.md §2): no Wails, no cgo.
 //
-//	CGO_ENABLED=0 go build -tags headless -trimpath -o ssh-gete .
+//	CGO_ENABLED=0 go build -tags headless -trimpath -o ssh-gate .
 //
 // It always runs headless; --headless is accepted and implied.
 package main
@@ -19,7 +19,7 @@ var assets embed.FS
 func main() {
 	opts, err := parseCLI(os.Args[1:], false)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ssh-gete: %v\n\n%s", err, cliUsage())
+		fmt.Fprintf(os.Stderr, "ssh-gate: %v\n\n%s", err, cliUsage())
 		os.Exit(exitUsage)
 	}
 	os.Exit(runHeadless(opts, embeddedDist()))

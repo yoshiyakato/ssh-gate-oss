@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS requirement_log (
 );
 
 -- ---------------------------------------------------------------------------
--- 参考: アプリ本体 DB（ssh-gete.sqlite）の v3 追加分。実体は storage.go の migrate()。
+-- 参考: アプリ本体 DB（ssh-gate.sqlite）の v3 追加分。実体は storage.go の migrate()。
 -- このファイルを流しても作られないよう、すべてコメントにしている。
 --
 -- PRAGMA user_version = 3   -- v2 以下は開く前に VACUUM INTO <path>.bak-v<旧版> で退避

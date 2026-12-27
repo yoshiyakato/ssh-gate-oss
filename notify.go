@@ -306,7 +306,7 @@ func webhookThemeColor(risk string) string {
 // webhookPayload builds the MessageCard for notice.
 func webhookPayload(n pendingNotice) webhookCard {
 	headline := webhookEscape(n.headline())
-	text := "ssh-gete: 承認待ちの要求があります"
+	text := "ssh-gate: 承認待ちの要求があります"
 	if n.Purpose != "" {
 		text += "\n\n用途: " + webhookEscape(ellipsize(n.Purpose, noticeCommandRunes))
 	}
@@ -331,7 +331,7 @@ func webhookPayload(n pendingNotice) webhookCard {
 		Type:    "MessageCard",
 		Context: "https://schema.org/extensions",
 		// summary is plain text (the receiver's own notification line).
-		Summary:    "ssh-gete 承認待ち: " + plainLine(n.headline()),
+		Summary:    "ssh-gate 承認待ち: " + plainLine(n.headline()),
 		ThemeColor: webhookThemeColor(n.Risk),
 		Title:      "承認待ち: " + headline,
 		Text:       text,

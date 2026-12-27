@@ -1,4 +1,4 @@
-module ssh-gete
+module ssh-gate
 
 go 1.26.0
 

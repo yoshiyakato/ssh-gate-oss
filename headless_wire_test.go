@@ -38,13 +38,13 @@ func TestHeadlessWireFillsHooks(t *testing.T) {
 
 func TestHeadlessSelectSecretsNilBinderIsNilInterface(t *testing.T) {
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_KEYRING", "")
+	t.Setenv("SSH_GATE_KEYRING", "")
 	store, binder, err := headlessSelectSecrets(SecretsConfig{Backend: "memory"}, "memory", t.TempDir())
 	if err != nil || store == nil || binder == nil {
 		t.Fatalf("memory: store=%v binder=%v err=%v", store, binder, err)
 	}
-	// SSH_GETE_KEYRING=memory overrides a file backend; secrets.file is ignored then.
-	t.Setenv("SSH_GETE_KEYRING", "memory")
+	// SSH_GATE_KEYRING=memory overrides a file backend; secrets.file is ignored then.
+	t.Setenv("SSH_GATE_KEYRING", "memory")
 	if _, _, err := headlessSelectSecrets(SecretsConfig{Backend: "file", File: "x.json"}, "memory", t.TempDir()); err != nil {
 		t.Fatalf("override: %v", err)
 	}
@@ -79,8 +79,8 @@ func TestHeadlessEndToEnd(t *testing.T) {
 	dir := isolateEnv(t)
 	webPort := wireFreePort(t)
 	mcpPort := wireFreePort(t)
-	t.Setenv("SSH_GETE_MCP_ADDR", "127.0.0.1:"+strconv.Itoa(mcpPort))
-	t.Setenv("SSH_GETE_TOKEN", "mcp-bearer-token-for-test-0123456789")
+	t.Setenv("SSH_GATE_MCP_ADDR", "127.0.0.1:"+strconv.Itoa(mcpPort))
+	t.Setenv("SSH_GATE_TOKEN", "mcp-bearer-token-for-test-0123456789")
 
 	var out, errOut bytes.Buffer
 	started := make(chan struct{})
@@ -139,7 +139,7 @@ func TestHeadlessEndToEnd(t *testing.T) {
 		}
 		return res
 	}
-	api := map[string]string{"Content-Type": "application/json", "X-SSH-Gete-CSRF": "1", "Origin": origin}
+	api := map[string]string{"Content-Type": "application/json", "X-SSH-Gate-CSRF": "1", "Origin": origin}
 	expect := func(res *http.Response, want int, what string) []byte {
 		t.Helper()
 		b, _ := io.ReadAll(res.Body)
@@ -197,10 +197,10 @@ func TestHeadlessEndToEnd(t *testing.T) {
 	expect(do("POST", "/api/admin/password", `{"current":"`+token+`","password":"mcp-bearer-token-for-test-0123456789"}`, api), 400, "MCP bearer as the admin password")
 
 	// Cross-origin, missing CSRF header, MCP Bearer: all refused.
-	evil := map[string]string{"Content-Type": "application/json", "X-SSH-Gete-CSRF": "1", "Origin": "http://evil.example"}
+	evil := map[string]string{"Content-Type": "application/json", "X-SSH-Gate-CSRF": "1", "Origin": "http://evil.example"}
 	expect(do("POST", "/api/call/GetInitialData", "[]", evil), 403, "foreign origin")
 	expect(do("POST", "/api/call/GetInitialData", "[]", map[string]string{"Content-Type": "application/json", "Origin": origin}), 403, "no csrf header")
-	bearer := map[string]string{"Content-Type": "application/json", "X-SSH-Gete-CSRF": "1", "Origin": origin, "Authorization": "Bearer mcp-bearer-token-for-test-0123456789"}
+	bearer := map[string]string{"Content-Type": "application/json", "X-SSH-Gate-CSRF": "1", "Origin": origin, "Authorization": "Bearer mcp-bearer-token-for-test-0123456789"}
 	expect(do("POST", "/api/call/GetInitialData", "[]", bearer), 400, "bearer on admin api")
 	plain := &http.Client{}
 	req, _ := http.NewRequest("POST", base+"/api/call/GetInitialData", strings.NewReader("[]"))
@@ -217,7 +217,7 @@ func TestHeadlessEndToEnd(t *testing.T) {
 	sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer scancel()
 	sreq, _ := http.NewRequestWithContext(sctx, "GET", base+"/api/events", nil)
-	sreq.Header.Set("X-SSH-Gete-CSRF", "1")
+	sreq.Header.Set("X-SSH-Gate-CSRF", "1")
 	sres, err := client.Do(sreq)
 	if err != nil || sres.StatusCode != 200 {
 		t.Fatalf("events: %v %v", sres, err)
@@ -237,23 +237,23 @@ func TestHeadlessEndToEnd(t *testing.T) {
 	}
 
 	// Audit: login and the call were recorded, without the token.
-	ab := expect(do("GET", "/api/admin/audit?limit=50", "", map[string]string{"X-SSH-Gete-CSRF": "1"}), 200, "audit")
+	ab := expect(do("GET", "/api/admin/audit?limit=50", "", map[string]string{"X-SSH-Gate-CSRF": "1"}), 200, "audit")
 	if !bytes.Contains(ab, []byte(`"login_ok"`)) || !bytes.Contains(ab, []byte(`"login_fail"`)) || bytes.Contains(ab, []byte(token)) {
 		t.Fatalf("audit: %s", ab)
 	}
 
 	// The event stream needs a session and refuses foreign origins.
 	noSess, _ := http.NewRequest("GET", base+"/api/events", nil)
-	noSess.Header.Set("X-SSH-Gete-CSRF", "1")
+	noSess.Header.Set("X-SSH-Gate-CSRF", "1")
 	if res, err := plain.Do(noSess); err != nil || res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("events without session: %v %v", res, err)
 	} else {
 		res.Body.Close()
 	}
-	expect(do("GET", "/api/events", "", map[string]string{"X-SSH-Gete-CSRF": "1", "Origin": "http://evil.example"}), 403, "events foreign origin")
-	expect(do("GET", "/api/events", "", map[string]string{"X-SSH-Gete-CSRF": "1", "Sec-Fetch-Site": "cross-site"}), 403, "events cross-site")
+	expect(do("GET", "/api/events", "", map[string]string{"X-SSH-Gate-CSRF": "1", "Origin": "http://evil.example"}), 403, "events foreign origin")
+	expect(do("GET", "/api/events", "", map[string]string{"X-SSH-Gate-CSRF": "1", "Sec-Fetch-Site": "cross-site"}), 403, "events cross-site")
 	expect(do("GET", "/api/events", "", nil), 403, "events without csrf header")
-	expect(do("GET", "/api/events", "", map[string]string{"X-SSH-Gete-CSRF": "1", "Authorization": "Bearer mcp-bearer-token-for-test-0123456789"}), 400, "events with bearer")
+	expect(do("GET", "/api/events", "", map[string]string{"X-SSH-Gate-CSRF": "1", "Authorization": "Bearer mcp-bearer-token-for-test-0123456789"}), 400, "events with bearer")
 
 	// An agent token (issued through the admin API itself) cannot call the
 	// admin API, with or without the admin cookie alongside it.
@@ -264,11 +264,11 @@ func TestHeadlessEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(ib, &issued); err != nil || !issued.Result.OK || issued.Result.Token == "" {
 		t.Fatalf("IssueAgentToken: %s (%v)", ib, err)
 	}
-	if bytes.Contains(expect(do("GET", "/api/admin/audit?limit=50", "", map[string]string{"X-SSH-Gete-CSRF": "1"}), 200, "audit after issue"), []byte(issued.Result.Token)) {
+	if bytes.Contains(expect(do("GET", "/api/admin/audit?limit=50", "", map[string]string{"X-SSH-Gate-CSRF": "1"}), 200, "audit after issue"), []byte(issued.Result.Token)) {
 		t.Fatal("agent token leaked into the admin audit")
 	}
 	agentToken := issued.Result.Token
-	withAgent := map[string]string{"Content-Type": "application/json", "X-SSH-Gete-CSRF": "1", "Origin": origin, "Authorization": "Bearer " + agentToken}
+	withAgent := map[string]string{"Content-Type": "application/json", "X-SSH-Gate-CSRF": "1", "Origin": origin, "Authorization": "Bearer " + agentToken}
 	expect(do("POST", "/api/call/GetInitialData", "[]", withAgent), 400, "agent token with cookie")
 	expect(do("POST", "/api/call/ListAgentTokens", "[]", withAgent), 400, "agent token on ListAgentTokens")
 	req, _ = http.NewRequest("POST", base+"/api/call/GetInitialData", strings.NewReader("[]"))
@@ -338,7 +338,7 @@ func TestHeadlessEndToEnd(t *testing.T) {
 	lctx, lcancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer lcancel()
 	lreq, _ := http.NewRequestWithContext(lctx, "GET", base+"/api/events", nil)
-	lreq.Header.Set("X-SSH-Gete-CSRF", "1")
+	lreq.Header.Set("X-SSH-Gate-CSRF", "1")
 	lres, err := client.Do(lreq)
 	if err != nil || lres.StatusCode != 200 {
 		t.Fatalf("events before logout: %v %v", lres, err)

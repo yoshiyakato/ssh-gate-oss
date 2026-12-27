@@ -1,4 +1,4 @@
-// headless-shim.js — replaces the Wails bridge when ssh-gete runs with
+// headless-shim.js — replaces the Wails bridge when ssh-gate runs with
 // --headless and the frontend is served by the Web admin server.
 //
 // Spec: docs/spec/phase6-headless.md §3.1 (calls), §4 (events), §5 (shim),
@@ -12,11 +12,11 @@
   'use strict';
 
   var w = window;
-  var CSRF_HEADER = 'X-SSH-Gete-CSRF';
+  var CSRF_HEADER = 'X-SSH-Gate-CSRF';
   // The per-login session key that login.js stored (see login.js). Sent on
   // every /api/* request: the cookie alone is not accepted there.
-  var SESSION_HEADER = 'X-SSH-Gete-Session';
-  var SESSION_KEY_ITEM = 'ssh-gete-session-key';
+  var SESSION_HEADER = 'X-SSH-Gate-Session';
+  var SESSION_KEY_ITEM = 'ssh-gate-session-key';
 
   function sessionKey() {
     try {
@@ -98,7 +98,7 @@
         method: 'POST',
         credentials: 'same-origin',
         cache: 'no-store',
-        headers: apiHeaders({ 'Content-Type': 'application/json', 'X-SSH-Gete-CSRF': '1' }),
+        headers: apiHeaders({ 'Content-Type': 'application/json', 'X-SSH-Gate-CSRF': '1' }),
         body: JSON.stringify(args),
       });
     } catch (err) {
@@ -323,7 +323,7 @@
   function connectEvents() {
     if (stopped) return;
     var gen = ++generation;
-    var headers = apiHeaders({ Accept: 'text/event-stream', 'X-SSH-Gete-CSRF': '1' });
+    var headers = apiHeaders({ Accept: 'text/event-stream', 'X-SSH-Gate-CSRF': '1' });
     if (lastEventId) headers['Last-Event-ID'] = lastEventId;
     var req;
     try {
@@ -419,7 +419,7 @@
           method: 'POST',
           credentials: 'same-origin',
           cache: 'no-store',
-          headers: apiHeaders({ 'Content-Type': 'application/json', 'X-SSH-Gete-CSRF': '1' }),
+          headers: apiHeaders({ 'Content-Type': 'application/json', 'X-SSH-Gate-CSRF': '1' }),
           body: '{}',
         });
       })
@@ -436,7 +436,7 @@
     var doc = w.document;
     if (badge || !doc || !doc.body) return;
     badge = doc.createElement('div');
-    badge.id = 'ssh-gete-headless-badge';
+    badge.id = 'ssh-gate-headless-badge';
     badge.setAttribute('role', 'status');
     var s = badge.style;
     s.position = 'fixed';
@@ -498,7 +498,7 @@
             method: 'GET',
             credentials: 'same-origin',
             cache: 'no-store',
-            headers: apiHeaders({ 'X-SSH-Gete-CSRF': '1' }),
+            headers: apiHeaders({ 'X-SSH-Gate-CSRF': '1' }),
           });
         })
         .then(function (res) {
@@ -661,7 +661,7 @@
 
   // Read-only hooks for webadmin/headless-shim.test.mjs. The frontend only
   // checks that it exists (shortcuts.js shortcutPlatformFor: browser chords).
-  Object.defineProperty(w, '__sshGeteHeadless', {
+  Object.defineProperty(w, '__sshGateHeadless', {
     value: Object.freeze({
       createSSEParser: createSSEParser,
       stop: stopEvents,

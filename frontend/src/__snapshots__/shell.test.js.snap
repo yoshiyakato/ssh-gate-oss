@@ -50,7 +50,7 @@ exports[`renderSkeleton > renders the fixed containers once (en) 1`] = `
               </div>
               <div class="col-sm-6">
                 <ol class="breadcrumb float-sm-end">
-                  <li class="breadcrumb-item" id="breadcrumb-root">ssh-gete</li>
+                  <li class="breadcrumb-item" id="breadcrumb-root">ssh-gate</li>
                   <li class="breadcrumb-item active" aria-current="page" id="breadcrumb-current"></li>
                 </ol>
               </div>
@@ -121,7 +121,7 @@ exports[`renderSkeleton > renders the fixed containers once (ja) 1`] = `
               </div>
               <div class="col-sm-6">
                 <ol class="breadcrumb float-sm-end">
-                  <li class="breadcrumb-item" id="breadcrumb-root">ssh-gete</li>
+                  <li class="breadcrumb-item" id="breadcrumb-root">ssh-gate</li>
                   <li class="breadcrumb-item active" aria-current="page" id="breadcrumb-current"></li>
                 </ol>
               </div>

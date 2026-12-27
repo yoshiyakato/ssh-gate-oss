@@ -19,7 +19,7 @@ import (
 // fallback could not tell a dead PID from a live one here). The file keeps
 // the owner's PID for people reading it.
 func acquireInstanceLock(dir string) (func(), error) {
-	path := filepath.Join(dir, "ssh-gete.lock")
+	path := filepath.Join(dir, "ssh-gate.lock")
 	name, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err

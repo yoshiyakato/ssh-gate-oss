@@ -852,7 +852,7 @@ function pollData() {
 // Approval waits (u07): the pending count in the document title, an
 // immediate queue refresh, and in headless a browser notification.
 const notifiedRequests = new Set();
-const baseDocumentTitle = document.title || 'ssh-gete';
+const baseDocumentTitle = document.title || 'ssh-gate';
 
 function updatePendingTitle() {
   const pending = (state.data.requests ?? []).filter((request) => request.status === 'pending').length;

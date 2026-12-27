@@ -19,7 +19,7 @@ import (
 )
 
 // Host key verification is trust-on-first-use against a known_hosts file owned
-// by ssh-gete (appConfigDir()/known_hosts, mode 0600). Only a connection the
+// by ssh-gate (appConfigDir()/known_hosts, mode 0600). Only a connection the
 // human started from the GUI may record an unknown key, and never in strict
 // mode; an agent (MCP) dialing an unknown host gets hostkey_unknown. A
 // mismatch is always refused.
@@ -39,7 +39,7 @@ const (
 )
 
 // hostKeyPolicy is passed to openSSHClientWithPolicy. Strict
-// (SSH_GETE_STRICT_HOSTKEY / StrictHostKey) additionally trusts the user's
+// (SSH_GATE_STRICT_HOSTKEY / StrictHostKey) additionally trusts the user's
 // ~/.ssh/known_hosts and never records: an unknown host fails with
 // hostkey_unknown for every origin, as before TOFU existed. Mismatch handling
 // is the same either way.
@@ -136,7 +136,7 @@ type hostKeyUnknownError struct {
 }
 
 func (e *hostKeyUnknownError) Error() string {
-	return fmt.Sprintf("hostkey_unknown: %s is not trusted yet (presented %s); connect once from the ssh-gete GUI to trust it", e.Address, e.Fingerprint)
+	return fmt.Sprintf("hostkey_unknown: %s is not trusted yet (presented %s); connect once from the ssh-gate GUI to trust it", e.Address, e.Fingerprint)
 }
 
 // hostKeyMismatchError: known_hosts has keys for the host and none matches,
@@ -177,7 +177,7 @@ type HostKeyEntry struct {
 }
 
 // HostKeyInfo is what the GUI shows for a connection: the normalized address
-// and the keys ssh-gete has recorded for it (empty when never trusted).
+// and the keys ssh-gate has recorded for it (empty when never trusted).
 type HostKeyInfo struct {
 	ConnID  string         `json:"connId"`
 	Address string         `json:"address"`

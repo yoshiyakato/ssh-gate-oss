@@ -126,7 +126,7 @@ func checkBearer(r *http.Request, token string) bool {
 }
 
 func writeUnauthorized(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gete"`)
+	w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gate"`)
 	writeJSON(w, http.StatusUnauthorized, rpcErrorResponse(nil, -32001, "unauthorized"))
 }
 

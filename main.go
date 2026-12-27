@@ -24,7 +24,7 @@ func main() {
 	width, height := fitWindowSize(workW, workH, windowWidth, windowHeight, windowMinWidth, windowMinHeight)
 
 	err := wails.Run(&options.App{
-		Title:     "ssh-gete",
+		Title:     "ssh-gate",
 		Width:     width,
 		Height:    height,
 		MinWidth:  windowMinWidth,

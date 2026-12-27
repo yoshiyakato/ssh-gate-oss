@@ -28,7 +28,7 @@ import (
 var requestIDSeq atomic.Uint64
 
 const (
-	appName          = "ssh-gete"
+	appName          = "ssh-gate"
 	defaultMCPAddr   = "127.0.0.1:8787"
 	defaultOutputCap = 128 * 1024
 	maxMCPAgents     = 256
@@ -63,7 +63,7 @@ type App struct {
 	requests          []CommandRequest
 	mcp               MCPSettings
 	mcpToken          string
-	// mcpEnvToken comes from SSH_GETE_TOKEN. It overrides mcpToken at runtime
+	// mcpEnvToken comes from SSH_GATE_TOKEN. It overrides mcpToken at runtime
 	// and is never written to SQLite.
 	mcpEnvToken string
 	// adminCredential reports whether a value is the Web admin token or admin
@@ -597,7 +597,7 @@ func NewApp() *App {
 		if err != nil {
 			log.Printf("load connections from sqlite: %v", err)
 		}
-		if len(app.conns) == 0 && store.fresh && !legacyFailed && os.Getenv("SSH_GETE_NO_SEED") != "1" {
+		if len(app.conns) == 0 && store.fresh && !legacyFailed && os.Getenv("SSH_GATE_NO_SEED") != "1" {
 			for _, conn := range seedConnections() {
 				conn.ID = newID()
 				if err := store.insertConnection(conn); err != nil {
@@ -1705,7 +1705,7 @@ func (a *App) GenerateMCPToken() ActionResult {
 	a.mu.Lock()
 	if a.mcpEnvToken != "" {
 		a.mu.Unlock()
-		return ActionResult{OK: false, Code: "token_from_env", Message: "環境変数 SSH_GETE_TOKEN でトークンが指定されているため、ここでは発行できません"}
+		return ActionResult{OK: false, Code: "token_from_env", Message: "環境変数 SSH_GATE_TOKEN でトークンが指定されているため、ここでは発行できません"}
 	}
 	settings := a.mcp
 	settings.BearerEnabled = true
@@ -2166,7 +2166,7 @@ func (a *App) authenticateMCP(r *http.Request, settings MCPSettings, sharedToken
 	return mcpCaller{}, false
 }
 
-// GetHostKeyInfo returns the host keys ssh-gete has recorded for the
+// GetHostKeyInfo returns the host keys ssh-gate has recorded for the
 // connection's host:port, for the GUI to show the fingerprints.
 func (a *App) GetHostKeyInfo(connID string) (HostKeyInfo, error) {
 	return a.hostKeyFingerprint(strings.TrimSpace(connID))
@@ -2264,7 +2264,7 @@ func explainSSHError(conn Connection, err error) string {
 	}
 	switch hostKeyErrorKind(err) {
 	case "hostkey_unknown":
-		return "このホストの鍵はまだ記録されていません。ssh-gete の接続先画面で「接続テスト」を一度実行し、表示された指紋を確認してから再度お試しください。厳格モード（StrictHostKey）が有効な場合は接続テストでは記録されないため、~/.ssh/known_hosts にこのホストの鍵を登録してください。"
+		return "このホストの鍵はまだ記録されていません。ssh-gate の接続先画面で「接続テスト」を一度実行し、表示された指紋を確認してから再度お試しください。厳格モード（StrictHostKey）が有効な場合は接続テストでは記録されないため、~/.ssh/known_hosts にこのホストの鍵を登録してください。"
 	case "hostkey":
 		return fmt.Sprintf("ホスト鍵が記録済みのものと一致しません。中間者攻撃の可能性があります。接続先のホスト鍵が正当に変わった場合のみ、接続先画面でホスト鍵をリセットしてから接続テストをやり直してください。詳細: %v", err)
 	}
@@ -2355,11 +2355,11 @@ func normalizeConnection(connection Connection) Connection {
 
 // appConfigDir is where the database, known_hosts and backups live. It is
 // "" when no per-user location exists: there is deliberately no TempDir
-// fallback, since a shared /tmp/ssh-gete could be prepared by another local
+// fallback, since a shared /tmp/ssh-gate could be prepared by another local
 // user (audit #23). openStore refuses "" (errNoConfigDir), so the app starts
 // with a storage error instead.
 func appConfigDir() string {
-	if dir := strings.TrimSpace(os.Getenv("SSH_GETE_CONFIG_DIR")); dir != "" {
+	if dir := strings.TrimSpace(os.Getenv("SSH_GATE_CONFIG_DIR")); dir != "" {
 		if abs, err := filepath.Abs(dir); err == nil {
 			return abs
 		}
@@ -2399,7 +2399,7 @@ func fileExists(path string) bool {
 }
 
 func defaultDatabasePath() string {
-	return configFile("ssh-gete.sqlite")
+	return configFile("ssh-gate.sqlite")
 }
 
 func defaultLegacyConnectionsPath() string {
@@ -2622,7 +2622,7 @@ func sanitizeMCPSettings(settings MCPSettings, token string, status string, last
 // applyMCPEnv applies environment overrides and returns the env token, which
 // is kept separate so it is never persisted.
 func applyMCPEnv(settings *MCPSettings) string {
-	if addr := strings.TrimSpace(os.Getenv("SSH_GETE_MCP_ADDR")); addr != "" {
+	if addr := strings.TrimSpace(os.Getenv("SSH_GATE_MCP_ADDR")); addr != "" {
 		host, port, err := splitHostPortLoose(addr)
 		if err == nil {
 			settings.ListenAddress = host
@@ -2631,10 +2631,10 @@ func applyMCPEnv(settings *MCPSettings) string {
 			}
 		}
 	}
-	if os.Getenv("SSH_GETE_STRICT_HOSTKEY") == "1" {
+	if os.Getenv("SSH_GATE_STRICT_HOSTKEY") == "1" {
 		settings.StrictHostKey = true
 	}
-	envToken := strings.TrimSpace(os.Getenv("SSH_GETE_TOKEN"))
+	envToken := strings.TrimSpace(os.Getenv("SSH_GATE_TOKEN"))
 	if envToken != "" {
 		settings.BearerEnabled = true
 		settings.TokenFromEnv = true

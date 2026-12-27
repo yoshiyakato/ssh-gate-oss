@@ -177,7 +177,7 @@ describe('keychain notices on the settings page', () => {
     const ctx = makeCtx();
     ctx.state.data.keychainPending = 2;
     calls.backups = [
-      { path: '/x/ssh-gete.db.bak-v3', passwords: 3, unreadable: false },
+      { path: '/x/ssh-gate.db.bak-v3', passwords: 3, unreadable: false },
       { path: '/x/<img src=x onerror=alert(1)>.bak-v2', passwords: 0, unreadable: true },
     ];
     document.body.innerHTML = '<div id="app"><div id="keychain-notices" hidden></div></div>';
@@ -187,7 +187,7 @@ describe('keychain notices on the settings page', () => {
     expect(root.hidden).toBe(false);
     expect(root.querySelector('.keychain-pending').textContent).toContain('2 件のパスワード');
     const paths = [...root.querySelectorAll('.plaintext-backup-path')].map((el) => el.textContent);
-    expect(paths).toEqual(['/x/ssh-gete.db.bak-v3', '/x/<img src=x onerror=alert(1)>.bak-v2']);
+    expect(paths).toEqual(['/x/ssh-gate.db.bak-v3', '/x/<img src=x onerror=alert(1)>.bak-v2']);
     expect(root.querySelector('img')).toBeNull();
     expect(root.textContent).toContain('パスワード 3 件');
     expect(root.textContent).toContain('中身を確認できません');
@@ -197,7 +197,7 @@ describe('keychain notices on the settings page', () => {
     const handled = await handleCredentialsClick({ target: root.querySelector('[data-action="cred-delete-backups"]') }, ctx);
     confirm.mockRestore();
     expect(handled).toBe(true);
-    expect(calls.deleted).toEqual([['/x/ssh-gete.db.bak-v3', '/x/<img src=x onerror=alert(1)>.bak-v2']]);
+    expect(calls.deleted).toEqual([['/x/ssh-gate.db.bak-v3', '/x/<img src=x onerror=alert(1)>.bak-v2']]);
     expect(root.querySelector('.plaintext-backups')).toBeNull();
     expect(ctx.toasts).toContain('deleted 2');
   });
@@ -205,7 +205,7 @@ describe('keychain notices on the settings page', () => {
   it('EN: the deletion toast is English, not the Japanese backend message', async () => {
     resetCredentialNotices();
     const ctx = makeCtx('en');
-    calls.backups = [{ path: '/x/ssh-gete.db.bak-v3', passwords: 3, unreadable: false }];
+    calls.backups = [{ path: '/x/ssh-gate.db.bak-v3', passwords: 3, unreadable: false }];
     calls.deleted = [];
     document.body.innerHTML = '<div id="keychain-notices" hidden></div>';
     const root = document.querySelector('#keychain-notices');

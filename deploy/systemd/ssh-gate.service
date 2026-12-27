@@ -1,37 +1,37 @@
-# ssh-gete headless の systemd unit（docs/headless.md、phase6-headless.md §9.1）
+# ssh-gate headless の systemd unit（docs/headless.md、phase6-headless.md §9.1）
 #
 # 入れ方:
-#   sudo useradd --system --home-dir /var/lib/ssh-gete --shell /usr/sbin/nologin ssh-gete
-#   sudo install -m 0755 ssh-gete /usr/local/bin/ssh-gete
-#   sudo install -d -m 0750 -o root -g ssh-gete /etc/ssh-gete
-#   sudo install -m 0640 -o root -g ssh-gete headless.example.yaml /etc/ssh-gete/config.yaml
-#   sudo install -m 0644 ssh-gete.service /etc/systemd/system/ssh-gete.service
-#   sudo systemctl daemon-reload && sudo systemctl enable --now ssh-gete
-#   sudo -u ssh-gete /usr/local/bin/ssh-gete --print-admin-token --data-dir /var/lib/ssh-gete
+#   sudo useradd --system --home-dir /var/lib/ssh-gate --shell /usr/sbin/nologin ssh-gate
+#   sudo install -m 0755 ssh-gate /usr/local/bin/ssh-gate
+#   sudo install -d -m 0750 -o root -g ssh-gate /etc/ssh-gate
+#   sudo install -m 0640 -o root -g ssh-gate headless.example.yaml /etc/ssh-gate/config.yaml
+#   sudo install -m 0644 ssh-gate.service /etc/systemd/system/ssh-gate.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now ssh-gate
+#   sudo -u ssh-gate /usr/local/bin/ssh-gate --print-admin-token --data-dir /var/lib/ssh-gate
 #
-# 設定ファイルは group / other に書き込み権があると起動を拒否する（0640 root:ssh-gete は可）。
+# 設定ファイルは group / other に書き込み権があると起動を拒否する（0640 root:ssh-gate は可）。
 
 [Unit]
-Description=ssh-gete (headless SSH gateway for AI agents)
+Description=ssh-gate (headless SSH gateway for AI agents)
 Documentation=https://github.com/yoshiyakato/ssh-gate-oss/blob/main/docs/headless.md
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=ssh-gete
-Group=ssh-gete
-ExecStart=/usr/local/bin/ssh-gete --headless --config /etc/ssh-gete/config.yaml --data-dir /var/lib/ssh-gete
-StateDirectory=ssh-gete
+User=ssh-gate
+Group=ssh-gate
+ExecStart=/usr/local/bin/ssh-gate --headless --config /etc/ssh-gate/config.yaml --data-dir /var/lib/ssh-gate
+StateDirectory=ssh-gate
 StateDirectoryMode=0700
-ConfigurationDirectory=ssh-gete
+ConfigurationDirectory=ssh-gate
 
 # パスワードを systemd の credential で渡す例
 # （config.yaml では passwordFile: ${CREDENTIALS_DIRECTORY}/prod-web-1）
-#LoadCredential=prod-web-1:/etc/ssh-gete/secrets/prod-web-1
+#LoadCredential=prod-web-1:/etc/ssh-gate/secrets/prod-web-1
 
-# MCP の Bearer トークンなど（ファイルは root:root 0600。SSH_GETE_TOKEN=...）
-#EnvironmentFile=/etc/ssh-gete/env
+# MCP の Bearer トークンなど（ファイルは root:root 0600。SSH_GATE_TOKEN=...）
+#EnvironmentFile=/etc/ssh-gate/env
 
 Restart=on-failure
 RestartSec=3
@@ -61,7 +61,7 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 CapabilityBoundingSet=
-ReadWritePaths=/var/lib/ssh-gete
+ReadWritePaths=/var/lib/ssh-gate
 
 [Install]
 WantedBy=multi-user.target

@@ -505,7 +505,7 @@ func TestDatabaseFilesRestrictedToOwner(t *testing.T) {
 	t.Cleanup(func() { restrictACL = old })
 
 	dir := filepath.Join(t.TempDir(), "cfg")
-	path := filepath.Join(dir, "ssh-gete.sqlite")
+	path := filepath.Join(dir, "ssh-gate.sqlite")
 	store, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)

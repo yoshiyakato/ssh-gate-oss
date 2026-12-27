@@ -37,7 +37,7 @@ describe('approval notifications (u07)', () => {
     const n = win.shown[0];
     expect(n.title).toBe('承認待ち: P-252 DB');
     expect(n.options.body).toBe('夜間バックアップ確認\ndb-01 / claude / risk Medium');
-    expect(n.options.tag).toBe('ssh-gete-approval-REQ-1');
+    expect(n.options.tag).toBe('ssh-gate-approval-REQ-1');
     n.onclick();
     expect(win.focus).toHaveBeenCalled();
     expect(onOpen).toHaveBeenCalledWith('REQ-1');
@@ -69,14 +69,14 @@ describe('approval notifications (u07)', () => {
   });
 
   it('detects the headless Web admin', () => {
-    expect(isHeadless({ __sshGeteHeadless: {} })).toBe(true);
+    expect(isHeadless({ __sshGateHeadless: {} })).toBe(true);
     expect(isHeadless({})).toBe(false);
   });
 
   it('puts the pending count in the document title', () => {
-    expect(pendingDocumentTitle('ssh-gete', 3)).toBe('(3) ssh-gete');
-    expect(pendingDocumentTitle('(3) ssh-gete', 1)).toBe('(1) ssh-gete');
-    expect(pendingDocumentTitle('(3) ssh-gete', 0)).toBe('ssh-gete');
+    expect(pendingDocumentTitle('ssh-gate', 3)).toBe('(3) ssh-gate');
+    expect(pendingDocumentTitle('(3) ssh-gate', 1)).toBe('(1) ssh-gate');
+    expect(pendingDocumentTitle('(3) ssh-gate', 0)).toBe('ssh-gate');
   });
 
   it('has the same keys in ja and en', () => {

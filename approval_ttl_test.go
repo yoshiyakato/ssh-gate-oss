@@ -389,7 +389,7 @@ func TestConfigMaxApprovalHours(t *testing.T) {
 		t.Fatalf("error %q", msg)
 	}
 	app := newConfigTestApp(t)
-	t.Setenv("SSH_GETE_MCP_ADDR", "")
+	t.Setenv("SSH_GATE_MCP_ADDR", "")
 	if _, err := applyConfig(app, mustLoadConfig(t, "version: 1\nmcp: {maxApprovalHours: 12}\n"), nil, nil); err != nil {
 		t.Fatal(err)
 	}

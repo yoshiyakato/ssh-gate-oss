@@ -47,15 +47,15 @@ const (
 	adminTokenRandomBytes = 32
 	adminTokenFileName    = "admin-token"
 	adminSessionIDBytes   = 32
-	adminCookieSecureName = "__Host-ssh-gete-admin"
-	adminCookiePlainName  = "ssh-gete-admin-" // + port
+	adminCookieSecureName = "__Host-ssh-gate-admin"
+	adminCookiePlainName  = "ssh-gate-admin-" // + port
 	adminLoginBodyLimit   = 4 << 10
 	// adminSessionKeyHeader はログインの応答で一度だけ返すセッション鍵。
 	// adminSessionHeader はその鍵を /api/* の要求ごとに送るヘッダー。鍵は Cookie に
 	// 入れない（ブラウザは Cookie をポートを問わず同じホストの全サービスへ送るが、
 	// この鍵は localStorage にあり、オリジン（ポートを含む）の外からは読めない）。
-	adminSessionKeyHeader = "X-SSH-Gete-Session-Key"
-	adminSessionHeader    = "X-SSH-Gete-Session"
+	adminSessionKeyHeader = "X-SSH-Gate-Session-Key"
+	adminSessionHeader    = "X-SSH-Gate-Session"
 	adminTokenCheckEvery  = 5 * time.Second
 
 	defaultAdminIdleMinutes = 30
@@ -1161,7 +1161,7 @@ func webSessionID(r *http.Request) string {
 //
 // - 保存するのは argon2id のハッシュ（PHC 形式の1行）だけ。平文は残さない。
 //   場所は web.adminPasswordFile、無ければ <dataDir>/admin-password（0600）。
-// - 初回の設定: `ssh-gete --set-admin-password`（標準入力から読む）か、管理トークンで
+// - 初回の設定: `ssh-gate --set-admin-password`（標準入力から読む）か、管理トークンで
 //   ログインしてから POST /api/admin/password。設定するまではパスワードでの
 //   ログインはできない（管理トークンだけ）。
 // - 管理トークンは常に使える（パスワードを忘れたときの復旧手段。--print-admin-token）。

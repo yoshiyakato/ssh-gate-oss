@@ -186,7 +186,7 @@ func wrapCommandForConn(conn Connection, command string) string {
 	}
 	var b strings.Builder
 	if dir != "" {
-		fmt.Fprintf(&b, "cd -- %s || { echo 'ssh-gete: 接続先の作業フォルダ（workDir）に移動できないため実行しませんでした' >&2; exit %d; }\n",
+		fmt.Fprintf(&b, "cd -- %s || { echo 'ssh-gate: 接続先の作業フォルダ（workDir）に移動できないため実行しませんでした' >&2; exit %d; }\n",
 			connShellWord(dir), connWorkDirExitCode)
 	}
 	for _, s := range exports {

@@ -258,7 +258,7 @@ func (a *App) commandHistory(f historyFilter) ([]CommandRequest, error) {
 	return out, nil
 }
 
-// mcpListenerStop is closed when ssh-gete itself stops (or restarts) one MCP
+// mcpListenerStop is closed when ssh-gate itself stops (or restarts) one MCP
 // listener. http.Server.Close cancels every handler's r.Context() just as a
 // client disconnect does, so handlers consult it to tell the two apart: a
 // stop initiated by the server detaches synchronous executions (shutdown and

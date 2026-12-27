@@ -402,7 +402,7 @@ func TestPutFileContentLostAfterRestart(t *testing.T) {
 	id := out["request_id"].(string)
 	app.shutdown(t.Context())
 
-	t.Setenv("SSH_GETE_CONFIG_DIR", dir)
+	t.Setenv("SSH_GATE_CONFIG_DIR", dir)
 	app2 := NewApp()
 	t.Cleanup(func() { app2.shutdown(t.Context()) })
 	req, ok := app2.findRequest(id)

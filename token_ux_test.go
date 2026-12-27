@@ -101,11 +101,11 @@ func TestUnauthorizedExplainsWhy(t *testing.T) {
 		t.Fatalf("wrong token: reason %q", reason)
 	}
 	// The mismatch text names the port, so a client pointed at another
-	// ssh-gete can tell.
+	// ssh-gate can tell.
 	if !strings.Contains(msg, fmt.Sprintf("ポート %d ", port)) {
 		t.Fatalf("message without port: %s", msg)
 	}
-	if !strings.Contains(msg, "別の ssh-gete") {
+	if !strings.Contains(msg, "別の ssh-gate") {
 		t.Fatalf("message without the other-instance hint: %s", msg)
 	}
 	// The audit endpoint answers the same way.
@@ -253,13 +253,13 @@ func TestPrintMCPTokenCommand(t *testing.T) {
 	if code := printMCPTokenCommand(&out, &errOut, app.dbPath); code != exitOK || strings.TrimSpace(out.String()) != token {
 		t.Fatalf("print: exit %d out %q err %q", code, out.String(), errOut.String())
 	}
-	t.Setenv("SSH_GETE_TOKEN", "from-env-token")
+	t.Setenv("SSH_GATE_TOKEN", "from-env-token")
 	out.Reset()
 	if code := printMCPTokenCommand(&out, &errOut, app.dbPath); code != exitOK || strings.TrimSpace(out.String()) != "from-env-token" {
 		t.Fatalf("env: exit %d out %q", code, out.String())
 	}
 	out.Reset()
-	t.Setenv("SSH_GETE_TOKEN", "")
+	t.Setenv("SSH_GATE_TOKEN", "")
 	if code := printMCPTokenCommand(&out, &errOut, filepath.Join(t.TempDir(), "none.sqlite")); code != exitRuntime {
 		t.Fatalf("missing db: exit %d", code)
 	}

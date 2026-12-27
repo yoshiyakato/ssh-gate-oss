@@ -42,16 +42,16 @@ var (
 )
 
 const (
-	defaultKeyringService = "ssh-gete"
+	defaultKeyringService = "ssh-gate"
 	// keyringServiceEnv overrides the service name (test/dev builds).
-	keyringServiceEnv = "SSH_GETE_KEYRING_SERVICE"
+	keyringServiceEnv = "SSH_GATE_KEYRING_SERVICE"
 	// keyringBackendEnv = "memory" keeps every secret in process memory only.
 	// It is honoured only inside a test binary (testing.Testing): tests set it
 	// so they never touch the real keychain. A release build ignores it with
 	// a warning, because every saved password would silently be lost on the
 	// next start (REQ-014: no silent fallback; phase5-keychain.md limits the
 	// memory store to tests and session-only secrets).
-	keyringBackendEnv = "SSH_GETE_KEYRING"
+	keyringBackendEnv = "SSH_GATE_KEYRING"
 )
 
 // keyringServiceName is the service under which every item is stored.
@@ -68,7 +68,7 @@ var secretBackendFactory func() SecretStore
 
 // defaultSecretStore is what NewApp should install: the store chosen by
 // secretBackendFactory when set, otherwise the OS keychain, or, in a test
-// binary only, the memory store when SSH_GETE_KEYRING=memory.
+// binary only, the memory store when SSH_GATE_KEYRING=memory.
 func defaultSecretStore() SecretStore {
 	if f := secretBackendFactory; f != nil {
 		return f()

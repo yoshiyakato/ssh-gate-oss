@@ -122,7 +122,7 @@ func TestSecondInstanceIsRefused(t *testing.T) {
 		t.Fatalf("second openStore: %v", err)
 	}
 	second := NewApp()
-	if second.store != nil || !strings.Contains(second.storageError, "ssh-gete") {
+	if second.store != nil || !strings.Contains(second.storageError, "ssh-gate") {
 		t.Fatalf("second instance: store=%v storageError=%q", second.store, second.storageError)
 	}
 	second.shutdown(context.Background())
@@ -232,7 +232,7 @@ func TestLegacyImportFailureIsRetried(t *testing.T) {
 // imports the legacy JSON instead of renaming it away.
 func TestLegacyImportWithEmptyDatabaseFile(t *testing.T) {
 	dir := isolateEnv(t)
-	if err := os.WriteFile(filepath.Join(dir, "ssh-gete.sqlite"), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "ssh-gate.sqlite"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	legacy := `[{"name":"legacy","host":"10.1.1.1","port":22,"user":"u","authMethod":"パスワード保管","credential":"pw"}]`
@@ -314,7 +314,7 @@ func TestDeleteMCPSettingsSerializesWithRestart(t *testing.T) {
 
 // #23: no per-user directory means no store, never /tmp.
 func TestAppConfigDirHasNoTempFallback(t *testing.T) {
-	for _, key := range []string{"SSH_GETE_CONFIG_DIR", "HOME", "XDG_CONFIG_HOME", "APPDATA", "USERPROFILE", "home"} {
+	for _, key := range []string{"SSH_GATE_CONFIG_DIR", "HOME", "XDG_CONFIG_HOME", "APPDATA", "USERPROFILE", "home"} {
 		t.Setenv(key, "")
 	}
 	if dir := appConfigDir(); dir != "" {

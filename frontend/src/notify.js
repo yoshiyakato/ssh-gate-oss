@@ -36,9 +36,9 @@ export const NOTIFY_I18N = {
 };
 
 // isHeadless: the frontend is served by the headless Web admin
-// (webadmin/headless-shim.js defines window.__sshGeteHeadless).
+// (webadmin/headless-shim.js defines window.__sshGateHeadless).
 export function isHeadless(win = globalThis.window) {
-  return Boolean(win && win.__sshGeteHeadless);
+  return Boolean(win && win.__sshGateHeadless);
 }
 
 // browserPermission is 'granted' | 'denied' | 'default' | 'unsupported'.
@@ -83,7 +83,7 @@ export function showApprovalNotification(payload, { t, win = globalThis.window, 
   seen?.add(payload.requestId);
   const { title, body } = notificationContent(payload, t);
   try {
-    const n = new win.Notification(title, { body, tag: `ssh-gete-approval-${payload.requestId}` });
+    const n = new win.Notification(title, { body, tag: `ssh-gate-approval-${payload.requestId}` });
     n.onclick = () => {
       try { win.focus?.(); } catch { /* best-effort */ }
       onOpen?.(payload.requestId);
@@ -95,7 +95,7 @@ export function showApprovalNotification(payload, { t, win = globalThis.window, 
   }
 }
 
-// pendingDocumentTitle prefixes the pending count: "(3) ssh-gete".
+// pendingDocumentTitle prefixes the pending count: "(3) ssh-gate".
 export function pendingDocumentTitle(base, pending) {
   const clean = String(base ?? '').replace(/^\(\d+\)\s+/, '');
   return pending > 0 ? `(${pending}) ${clean}` : clean;

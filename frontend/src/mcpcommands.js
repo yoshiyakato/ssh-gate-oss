@@ -2,9 +2,9 @@
 // settings page offers to copy, in the GUI and in the Web admin (headless)
 // alike, since both render this same frontend.
 //
-//   - claudeMcpAddCommand: `claude mcp add --transport http ssh-gete <URL>
+//   - claudeMcpAddCommand: `claude mcp add --transport http ssh-gate <URL>
 //     --header "Authorization: Bearer <token>"`, ready to paste.
-//   - tokenPrintCommands: how to show a token on the machine ssh-gete runs
+//   - tokenPrintCommands: how to show a token on the machine ssh-gate runs
 //     on (macOS / Linux / Windows), using the backend's cliPath / dataDir /
 //     hostOS hints (MCPSettings, token_ux.go).
 //
@@ -13,17 +13,17 @@
 
 // The mcpServers key written to ~/.claude.json and the name given to
 // `claude mcp add`.
-export const MCP_SERVER_KEY = 'ssh-gete';
+export const MCP_SERVER_KEY = 'ssh-gate';
 
 export const MCPCMD_I18N = {
   ja: {
     'mcpcmd.cardTitle': 'エージェントをつなぐ',
     'mcpcmd.addTitle': 'Claude Code に登録するコマンド',
-    'mcpcmd.addHelp': 'そのまま端末に貼って実行します。既に登録済みなら先に claude mcp remove ssh-gete を実行してください。登録後は Claude Code で /mcp から再接続します。',
+    'mcpcmd.addHelp': 'そのまま端末に貼って実行します。既に登録済みなら先に claude mcp remove ssh-gate を実行してください。登録後は Claude Code で /mcp から再接続します。',
     'mcpcmd.addLocalOnly': 'この URL はこの端末からだけ届きます。別の端末から使うには待受アドレスを 0.0.0.0 にし、Bearer を有効にしてください。',
     'mcpcmd.addPlaceholderNote': '{placeholder} は、下の「トークンを端末に表示」のコマンドで出した値に置き換えてください。',
     'mcpcmd.printTitle': 'トークンをこの端末の端末（ターミナル）に表示',
-    'mcpcmd.printHelp': 'ssh-gete が動いている端末で実行します。起動したままで使えます。',
+    'mcpcmd.printHelp': 'ssh-gate が動いている端末で実行します。起動したままで使えます。',
     'mcpcmd.kind.shared': '共有 Bearer トークン（管理者用・全エージェント共通）',
     'mcpcmd.kind.admin': 'Web 管理画面の管理トークン',
     'mcpcmd.kind.agent': 'エージェントトークン（実行すると作り直します。前のトークンは猶予の間だけ使えます）',
@@ -41,11 +41,11 @@ export const MCPCMD_I18N = {
   en: {
     'mcpcmd.cardTitle': 'Connect an agent',
     'mcpcmd.addTitle': 'Command to register with Claude Code',
-    'mcpcmd.addHelp': 'Paste it into a terminal and run it. If ssh-gete is already registered, run claude mcp remove ssh-gete first. Then reconnect from /mcp in Claude Code.',
+    'mcpcmd.addHelp': 'Paste it into a terminal and run it. If ssh-gate is already registered, run claude mcp remove ssh-gate first. Then reconnect from /mcp in Claude Code.',
     'mcpcmd.addLocalOnly': 'This URL works only from this machine. To use it from another one, listen on 0.0.0.0 and enable Bearer.',
     'mcpcmd.addPlaceholderNote': 'Replace {placeholder} with the value printed by the "Show the token" command below.',
     'mcpcmd.printTitle': 'Show a token in a terminal on this machine',
-    'mcpcmd.printHelp': 'Run it on the machine where ssh-gete runs. It works while ssh-gete is running.',
+    'mcpcmd.printHelp': 'Run it on the machine where ssh-gate runs. It works while ssh-gate is running.',
     'mcpcmd.kind.shared': 'Shared Bearer token (admin, shared by all agents)',
     'mcpcmd.kind.admin': 'Web admin token',
     'mcpcmd.kind.agent': 'Agent token (running it re-issues the token; the previous one works only during the grace period)',
@@ -98,11 +98,11 @@ export function powershellQuote(value) {
   return `'${String(value ?? '').replaceAll("'", "''")}'`;
 }
 
-// Where ssh-gete usually is when this page cannot know (other OSes).
+// Where ssh-gate usually is when this page cannot know (other OSes).
 const DEFAULT_EXE = {
-  darwin: '/Applications/ssh-gete.app/Contents/MacOS/ssh-gete',
-  linux: 'ssh-gete',
-  windows: 'ssh-gete.exe',
+  darwin: '/Applications/ssh-gate.app/Contents/MacOS/ssh-gate',
+  linux: 'ssh-gate',
+  windows: 'ssh-gate.exe',
 };
 
 const OS_ORDER = ['darwin', 'linux', 'windows'];
@@ -118,7 +118,7 @@ function tokenFlag(kind, agentName) {
 export function tokenPrintCommand(os, mcp, kind, agentName = '') {
   const settings = mcp ?? {};
   const host = settings.hostOS === os;
-  const exe = host && settings.cliPath ? settings.cliPath : DEFAULT_EXE[os] ?? 'ssh-gete';
+  const exe = host && settings.cliPath ? settings.cliPath : DEFAULT_EXE[os] ?? 'ssh-gate';
   const args = [];
   if (host && settings.dataDir) args.push('--data-dir', settings.dataDir);
   args.push(...tokenFlag(kind, agentName));

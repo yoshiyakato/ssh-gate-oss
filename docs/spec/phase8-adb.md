@@ -1,6 +1,6 @@
 # フェーズ8 設計：Android 端末（adb）の接続先
 
-- 目的：ssh-gete を動かしている PC に USB（または adb over TCP/IP）でつないだ Android 端末を、SSH の接続先と**同じ承認キュー・リスク判定・監査**を通して MCP から操作できるようにする。業務端末（例：Zebra TC52、Panasonic TOUGHBOOK FZ-N1）の調査・設定・アプリ入れ替えを、人の承認つきでエージェントに任せるための機能。
+- 目的：ssh-gate を動かしている PC に USB（または adb over TCP/IP）でつないだ Android 端末を、SSH の接続先と**同じ承認キュー・リスク判定・監査**を通して MCP から操作できるようにする。業務端末（例：Zebra TC52、Panasonic TOUGHBOOK FZ-N1）の調査・設定・アプリ入れ替えを、人の承認つきでエージェントに任せるための機能。
 - 前提にする仕様：design-v1.md §5.3（MCP）、approval.go（`approve` / `transitionRequest` / `needsHumanApproval`）、risk.go（許可リスト方式）、phase4-serial-patch.md（第2の接続種別を足したときの作法）。
 - 方針：**接続種別を1つ足すだけで、承認と監査の経路は増やさない。** adb の操作はすべて `command_requests` の1行になり、実行は `executeSSH` の入口で adb に振り分ける。ssh / serial の挙動は変えない。
 - 実装：`adb_exec.go`（設定・adb の検出・端末の解決・実行・リスク・成果物）、`adb_mcp.go`（MCP ツール）、`adb_proc_*.go`（Windows でコンソール窓を出さない）。テストは `adb_test.go` と偽の adb（`adb_fake_test.go`）。
@@ -24,7 +24,7 @@
 ## 1. 想定する構成
 
 ```
-Claude（Linux サーバー）──HTTP(MCP)──▶ ssh-gete（PC：macOS / Windows / Linux）──adb──USB──▶ Android 端末（1台以上）
+Claude（Linux サーバー）──HTTP(MCP)──▶ ssh-gate（PC：macOS / Windows / Linux）──adb──USB──▶ Android 端末（1台以上）
                                                └─ 人がここで承認する
 ```
 
@@ -36,8 +36,8 @@ Claude（Linux サーバー）──HTTP(MCP)──▶ ssh-gete（PC：macOS / W
 1. platform-tools を入れる：`brew install --cask android-platform-tools`（`/opt/homebrew/bin/adb` に入る）。Android Studio の SDK（`~/Library/Android/sdk/platform-tools/adb`）でもよい。
 2. 端末で「開発者向けオプション」→「USB デバッグ」を有効にする（Zebra は「設定 → 端末情報 → ビルド番号」を7回タップ、Panasonic も同様）。
 3. USB-C ケーブルで Mac につなぐ。**macOS ではドライバは不要。**
-4. 端末に出る「USB デバッグを許可しますか？」で、この Mac の RSA 鍵指紋を確認して許可する（「このパソコンからは常に許可」を推奨）。許可前は `unauthorized` と表示され、ssh-gete は `adb_unauthorized` を返す。
-5. ssh-gete の接続先画面で種別「ADB」を選び、「検出」で端末を選んで保存し、「接続テスト」を押す。
+4. 端末に出る「USB デバッグを許可しますか？」で、この Mac の RSA 鍵指紋を確認して許可する（「このパソコンからは常に許可」を推奨）。許可前は `unauthorized` と表示され、ssh-gate は `adb_unauthorized` を返す。
+5. ssh-gate の接続先画面で種別「ADB」を選び、「検出」で端末を選んで保存し、「接続テスト」を押す。
 
 > GUI アプリはログインシェルの PATH を受け継がないため、Homebrew の adb が PATH にあってもアプリからは見えないことがある。§3.2 の順で探すので通常は設定不要。見つからないときは `adbPath` に絶対パスを書く。
 
@@ -282,7 +282,7 @@ phase9-ux.md の「integrate（adb の接続先との組み合わせ）」にま
 
 ## 10. テスト
 
-偽の adb（`adb_fake_test.go`）：テストのバイナリ自身が、環境変数 `SSH_GETE_FAKE_ADB_DIR` があるとき adb として振る舞う（`TestMain` で分岐）。どの OS でも同じ偽物が使え、余計なビルドが要らない。端末・ファイル・インストール済みパッケージは一時ディレクトリの JSON とファイルに持ち、呼ばれた引数はすべて `calls.log` に残す。`devices -l`、`connect`、`-s`、`shell`（echo / getprop / exit N / sleep / stat / pm list）、`install`、`uninstall`、`push`、`pull`、`exec-out screencap -p`、`logcat -d -t` を真似る。`-s` 無しで2台以上なら本物と同じく失敗する。
+偽の adb（`adb_fake_test.go`）：テストのバイナリ自身が、環境変数 `SSH_GATE_FAKE_ADB_DIR` があるとき adb として振る舞う（`TestMain` で分岐）。どの OS でも同じ偽物が使え、余計なビルドが要らない。端末・ファイル・インストール済みパッケージは一時ディレクトリの JSON とファイルに持ち、呼ばれた引数はすべて `calls.log` に残す。`devices -l`、`connect`、`-s`、`shell`（echo / getprop / exit N / sleep / stat / pm list）、`install`、`uninstall`、`push`、`pull`、`exec-out screencap -p`、`logcat -d -t` を真似る。`-s` 無しで2台以上なら本物と同じく失敗する。
 
 | テスト | 確かめること |
 |---|---|

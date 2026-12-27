@@ -77,10 +77,10 @@ var headlessTriggers = map[string]bool{
 }
 
 func newCLIFlagSet(o *CLIOptions) *flag.FlagSet {
-	fs := flag.NewFlagSet("ssh-gete", flag.ContinueOnError)
+	fs := flag.NewFlagSet("ssh-gate", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.BoolVar(&o.Headless, "headless", false, "ウィンドウを出さず、MCP と Web 管理画面だけを動かす")
-	fs.StringVar(&o.ConfigPath, "config", "", "YAML の設定ファイル（環境変数 SSH_GETE_CONFIG でも指定できる）")
+	fs.StringVar(&o.ConfigPath, "config", "", "YAML の設定ファイル（環境変数 SSH_GATE_CONFIG でも指定できる）")
 	fs.StringVar(&o.Listen, "listen", "", "Web 管理画面の待受 host:port（既定 "+defaultWebListen+"）")
 	fs.StringVar(&o.DataDir, "data-dir", "", "DB・管理トークン・TLS 鍵などを置くディレクトリ")
 	fs.StringVar(&o.TLSCert, "tls-cert", "", "TLS の証明書（PEM）")
@@ -102,7 +102,7 @@ func cliUsage() string {
 	var o CLIOptions
 	fs := newCLIFlagSet(&o)
 	fs.SetOutput(&b)
-	fmt.Fprintf(&b, "使い方: ssh-gete --headless [--config FILE] [--listen HOST:PORT] [--data-dir DIR] ...\n\n")
+	fmt.Fprintf(&b, "使い方: ssh-gate --headless [--config FILE] [--listen HOST:PORT] [--data-dir DIR] ...\n\n")
 	fs.PrintDefaults()
 	return b.String()
 }
@@ -162,7 +162,7 @@ func parseCLI(args []string, gui bool) (CLIOptions, error) {
 		return CLIOptions{}, errors.New("引数の誤り: --check-config はトークンの操作と同時に指定できません")
 	}
 	if o.ConfigPath == "" {
-		o.ConfigPath = strings.TrimSpace(os.Getenv("SSH_GETE_CONFIG"))
+		o.ConfigPath = strings.TrimSpace(os.Getenv("SSH_GATE_CONFIG"))
 	}
 	return o, nil
 }
@@ -214,7 +214,7 @@ type headlessDeps struct {
 
 	// selectSecrets returns the secret store NewApp must use for backend
 	// ("keychain" | "file" | "env" | "memory") and the env binder (§7).
-	// nil: keychain is the default store, memory sets SSH_GETE_KEYRING,
+	// nil: keychain is the default store, memory sets SSH_GATE_KEYRING,
 	// file and env are refused. A nil store keeps defaultSecretStore().
 	selectSecrets func(cfg SecretsConfig, backend, dataDir string) (SecretStore, configSecretBinder, error)
 	// installSecrets makes defaultSecretStore return s (secretBackendFactory).
@@ -305,7 +305,7 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 	deps = deps.withDefaults()
 	out, errOut := deps.stdout, deps.stderr
 	fail := func(code int, format string, args ...any) int {
-		fmt.Fprintf(errOut, "ssh-gete: "+format+"\n", args...)
+		fmt.Fprintf(errOut, "ssh-gate: "+format+"\n", args...)
 		return code
 	}
 
@@ -314,7 +314,7 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 		return exitOK
 	}
 	if opts.ShowVersion {
-		fmt.Fprintf(out, "ssh-gete %s (%s/%s)\n", appVersion, runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(out, "ssh-gate %s (%s/%s)\n", appVersion, runtime.GOOS, runtime.GOARCH)
 		return exitOK
 	}
 
@@ -327,7 +327,7 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 		}
 		cfg = c
 	} else if opts.CheckConfig {
-		return fail(exitUsage, "--check-config には --config（または SSH_GETE_CONFIG）が必要です")
+		return fail(exitUsage, "--check-config には --config（または SSH_GATE_CONFIG）が必要です")
 	}
 	webCfg, err := resolveWebConfig(cfg, opts)
 	if err != nil {
@@ -341,7 +341,7 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 
 	// One-shot commands.
 	if opts.SetAdminPassword {
-		return setAdminPasswordCommand(deps, adminPasswordPath(webCfg, dataDir), storedMCPSecrets(filepath.Join(dataDir, "ssh-gete.sqlite")))
+		return setAdminPasswordCommand(deps, adminPasswordPath(webCfg, dataDir), storedMCPSecrets(filepath.Join(dataDir, "ssh-gate.sqlite")))
 	}
 	if opts.PrintAdminToken || opts.RotateAdminToken {
 		if deps.adminToken == nil {
@@ -359,10 +359,10 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 		return exitOK
 	}
 	if opts.PrintMCPToken {
-		return printMCPTokenCommand(out, errOut, filepath.Join(dataDir, "ssh-gete.sqlite"))
+		return printMCPTokenCommand(out, errOut, filepath.Join(dataDir, "ssh-gate.sqlite"))
 	}
 	if opts.IssueAgentToken != "" {
-		return issueAgentTokenCommand(out, errOut, filepath.Join(dataDir, "ssh-gete.sqlite"), opts.IssueAgentToken)
+		return issueAgentTokenCommand(out, errOut, filepath.Join(dataDir, "ssh-gate.sqlite"), opts.IssueAgentToken)
 	}
 	if opts.CheckConfig {
 		return checkConfigCommand(out, errOut, cfg, dataDir)
@@ -372,7 +372,7 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 	if err := applyConfigEnv(cfg); err != nil {
 		return fail(exitUsage, "%v", err)
 	}
-	os.Setenv("SSH_GETE_NO_SEED", "1")
+	os.Setenv("SSH_GATE_NO_SEED", "1")
 
 	// 3. single instance
 	release, err := deps.lock(dataDir)
@@ -536,11 +536,11 @@ func setAdminPasswordCommand(deps headlessDeps, path string, reserved func(strin
 	}
 	pw, err := readNewAdminPassword(in, interactive, func(s string) { fmt.Fprint(deps.stderr, s) })
 	if err != nil {
-		fmt.Fprintf(deps.stderr, "ssh-gete: 管理パスワード: %v\n", err)
+		fmt.Fprintf(deps.stderr, "ssh-gate: 管理パスワード: %v\n", err)
 		return exitUsage
 	}
 	if err := setAdminPasswordFile(path, pw, reserved); err != nil {
-		fmt.Fprintf(deps.stderr, "ssh-gete: 管理パスワード: %v\n", err)
+		fmt.Fprintf(deps.stderr, "ssh-gate: 管理パスワード: %v\n", err)
 		if validateNewAdminPassword(pw) != nil || errors.Is(err, errAdminPasswordIsMCPSecret) {
 			return exitUsage
 		}
@@ -551,7 +551,7 @@ func setAdminPasswordCommand(deps headlessDeps, path string, reserved func(strin
 }
 
 // storedMCPSecrets answers whether a value is an MCP secret a running (or the
-// next) server would accept: SSH_GETE_TOKEN, the Bearer saved in the database
+// next) server would accept: SSH_GATE_TOKEN, the Bearer saved in the database
 // or a per-agent token. The database is opened read-only per call; if it
 // cannot be read only the environment is checked.
 func storedMCPSecrets(dbPath string) func(string) bool {
@@ -560,7 +560,7 @@ func storedMCPSecrets(dbPath string) func(string) bool {
 		if v == "" {
 			return false
 		}
-		a := &App{agentTokens: map[string]AgentToken{}, mcpEnvToken: strings.TrimSpace(os.Getenv("SSH_GETE_TOKEN"))}
+		a := &App{agentTokens: map[string]AgentToken{}, mcpEnvToken: strings.TrimSpace(os.Getenv("SSH_GATE_TOKEN"))}
 		if store, err := openStoreReadOnly(dbPath); err == nil && store != nil {
 			defer store.Close()
 			if _, token, loaded, err := store.loadMCPSettings(dbPath); err == nil && loaded {
@@ -575,7 +575,7 @@ func storedMCPSecrets(dbPath string) func(string) bool {
 		if a.isMCPSecret(v) {
 			return true
 		}
-		// The saved Bearer still counts when SSH_GETE_TOKEN overrides it now:
+		// The saved Bearer still counts when SSH_GATE_TOKEN overrides it now:
 		// unsetting the variable would bring it back.
 		return a.mcpToken != "" && v == a.mcpToken
 	}
@@ -622,13 +622,13 @@ func headlessShutdown(app *App, web headlessWeb, closeAudit func(time.Duration),
 	}
 }
 
-// resolveDataDir: --data-dir > SSH_GETE_CONFIG_DIR > dataDir in the file >
-// appConfigDir(). The result is exported as SSH_GETE_CONFIG_DIR, which is
+// resolveDataDir: --data-dir > SSH_GATE_CONFIG_DIR > dataDir in the file >
+// appConfigDir(). The result is exported as SSH_GATE_CONFIG_DIR, which is
 // all NewApp reads, and created 0700.
 func resolveDataDir(opts CLIOptions, cfg *FileConfig) (string, error) {
 	dir := strings.TrimSpace(opts.DataDir)
 	if dir == "" {
-		dir = strings.TrimSpace(os.Getenv("SSH_GETE_CONFIG_DIR"))
+		dir = strings.TrimSpace(os.Getenv("SSH_GATE_CONFIG_DIR"))
 	}
 	if dir == "" && cfg != nil {
 		dir = strings.TrimSpace(cfg.DataDir)
@@ -643,7 +643,7 @@ func resolveDataDir(opts CLIOptions, cfg *FileConfig) (string, error) {
 	if err := os.MkdirAll(abs, 0o700); err != nil {
 		return "", fmt.Errorf("データディレクトリ %s を作れません: %w", abs, err)
 	}
-	if err := os.Setenv("SSH_GETE_CONFIG_DIR", abs); err != nil {
+	if err := os.Setenv("SSH_GATE_CONFIG_DIR", abs); err != nil {
 		return "", err
 	}
 	return abs, nil
@@ -682,15 +682,15 @@ func warnKeychainUnavailable(app *App) {
 // checkConfigCommand is --check-config: validate (already done), then show
 // what applyConfig would do, without writing the database.
 func checkConfigCommand(out, errOut io.Writer, cfg *FileConfig, dataDir string) int {
-	app, closeStore, err := checkConfigApp(filepath.Join(dataDir, "ssh-gete.sqlite"))
+	app, closeStore, err := checkConfigApp(filepath.Join(dataDir, "ssh-gate.sqlite"))
 	if err != nil {
-		fmt.Fprintf(errOut, "ssh-gete: %v\n", err)
+		fmt.Fprintf(errOut, "ssh-gate: %v\n", err)
 		return exitRuntime
 	}
 	defer closeStore()
 	report, err := planConfig(app, cfg)
 	if err != nil {
-		fmt.Fprintf(errOut, "ssh-gete: %v\n", err)
+		fmt.Fprintf(errOut, "ssh-gate: %v\n", err)
 		return exitRuntime
 	}
 	fmt.Fprintf(out, "config  : %s (OK, apply: %s)\n", cfg.path, cfg.applyMode())
@@ -701,7 +701,7 @@ func checkConfigCommand(out, errOut io.Writer, cfg *FileConfig, dataDir string) 
 
 func printBanner(out io.Writer, app *App, cfg *FileConfig, report ConfigApplyReport, dataDir, backend string,
 	binder configSecretBinder, plan headlessWebPlan, tokenPath, passwordPath string) {
-	fmt.Fprintf(out, "ssh-gete %s headless\n", appVersion)
+	fmt.Fprintf(out, "ssh-gate %s headless\n", appVersion)
 	fmt.Fprintf(out, "data dir      : %s\n", dataDir)
 	if cfg != nil {
 		fmt.Fprintf(out, "config        : %s (%s)\n", cfg.path, report.Summary())
@@ -748,14 +748,14 @@ func printBanner(out io.Writer, app *App, cfg *FileConfig, report ConfigApplyRep
 // default is acquireInstanceLock in instance_lock_*.go)
 
 // errHeadlessLocked: another process runs with this data directory (exit 3).
-var errHeadlessLocked = errors.New("同じデータディレクトリで別の ssh-gete が動作中です")
+var errHeadlessLocked = errors.New("同じデータディレクトリで別の ssh-gate が動作中です")
 
-// acquireDataDirLock is the portable fallback lock: <dir>/ssh-gete.lock
+// acquireDataDirLock is the portable fallback lock: <dir>/ssh-gate.lock
 // created exclusively, holding the owner's PID. A file whose PID is no
 // longer running is stale and taken over. (An flock / LockFileEx lock, which
 // the OS releases on a crash, can replace it through headlessDeps.lock.)
 func acquireDataDirLock(dir string) (func(), error) {
-	path := filepath.Join(dir, "ssh-gete.lock")
+	path := filepath.Join(dir, "ssh-gate.lock")
 	self := strconv.Itoa(os.Getpid())
 	for attempt := 0; attempt < 3; attempt++ {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)

@@ -28,7 +28,7 @@ describe('claudeMcpAddCommand', () => {
   it('uses the LAN URL (this machine\'s IP) when reachable', () => {
     expect(connectURL(LAN)).toBe('http://192.0.2.5:8797/mcp');
     expect(claudeMcpAddCommand(LAN, 'abc123', '<t>'))
-      .toBe('claude mcp add --transport http ssh-gete http://192.0.2.5:8797/mcp --header "Authorization: Bearer abc123"');
+      .toBe('claude mcp add --transport http ssh-gate http://192.0.2.5:8797/mcp --header "Authorization: Bearer abc123"');
   });
 
   it('falls back to the local URL and the placeholder', () => {
@@ -38,15 +38,15 @@ describe('claudeMcpAddCommand', () => {
   });
 
   it('leaves the header out without Bearer', () => {
-    expect(claudeMcpAddCommand({ port: 8787 }, '', '<t>')).toBe('claude mcp add --transport http ssh-gete http://127.0.0.1:8787/mcp');
-    expect(MCP_SERVER_KEY).toBe('ssh-gete');
+    expect(claudeMcpAddCommand({ port: 8787 }, '', '<t>')).toBe('claude mcp add --transport http ssh-gate http://127.0.0.1:8787/mcp');
+    expect(MCP_SERVER_KEY).toBe('ssh-gate');
     expect(mcpEndpoint({})).toBe('http://127.0.0.1:8787/mcp');
   });
 });
 
 describe('quoting', () => {
   it('quotes for POSIX shells only when needed', () => {
-    expect(posixQuote('/usr/local/bin/ssh-gete')).toBe('/usr/local/bin/ssh-gete');
+    expect(posixQuote('/usr/local/bin/ssh-gate')).toBe('/usr/local/bin/ssh-gate');
     expect(posixQuote('/a b/c')).toBe("'/a b/c'");
     expect(posixQuote("it's")).toBe("'it'\\''s'");
     expect(posixQuote('$(rm -rf ~)')).toBe("'$(rm -rf ~)'");
@@ -54,26 +54,26 @@ describe('quoting', () => {
   });
 
   it('quotes for PowerShell', () => {
-    expect(powershellQuote("C:\\Program Files\\ssh-gete\\ssh-gete.exe")).toBe("'C:\\Program Files\\ssh-gete\\ssh-gete.exe'");
+    expect(powershellQuote("C:\\Program Files\\ssh-gate\\ssh-gate.exe")).toBe("'C:\\Program Files\\ssh-gate\\ssh-gate.exe'");
     expect(powershellQuote("o'neil")).toBe("'o''neil'");
   });
 });
 
 describe('tokenPrintCommands', () => {
-  const host = { hostOS: 'windows', cliPath: 'C:\\Tools\\ssh-gete.exe', dataDir: 'C:\\Users\\me\\AppData\\Roaming\\ssh-gete' };
+  const host = { hostOS: 'windows', cliPath: 'C:\\Tools\\ssh-gate.exe', dataDir: 'C:\\Users\\me\\AppData\\Roaming\\ssh-gate' };
 
   it('puts this machine first with its binary and data directory', () => {
     const rows = tokenPrintCommands(host, 'shared');
     expect(rows.map((r) => [r.os, r.current])).toEqual([['windows', true], ['darwin', false], ['linux', false]]);
-    expect(rows[0].command).toBe("& 'C:\\Tools\\ssh-gete.exe' --data-dir 'C:\\Users\\me\\AppData\\Roaming\\ssh-gete' --print-mcp-token | Write-Output");
-    expect(rows[1].command).toBe('/Applications/ssh-gete.app/Contents/MacOS/ssh-gete --print-mcp-token');
-    expect(rows[2].command).toBe('ssh-gete --print-mcp-token');
+    expect(rows[0].command).toBe("& 'C:\\Tools\\ssh-gate.exe' --data-dir 'C:\\Users\\me\\AppData\\Roaming\\ssh-gate' --print-mcp-token | Write-Output");
+    expect(rows[1].command).toBe('/Applications/ssh-gate.app/Contents/MacOS/ssh-gate --print-mcp-token');
+    expect(rows[2].command).toBe('ssh-gate --print-mcp-token');
   });
 
   it('builds the agent and admin variants', () => {
-    expect(tokenPrintCommand('linux', { hostOS: 'linux', cliPath: '/usr/bin/ssh-gete', dataDir: '/var/lib/ssh-gete' }, 'agent', 'my agent'))
-      .toBe("/usr/bin/ssh-gete --data-dir /var/lib/ssh-gete --issue-agent-token 'my agent'");
-    expect(tokenPrintCommand('linux', {}, 'admin')).toBe('ssh-gete --print-admin-token');
+    expect(tokenPrintCommand('linux', { hostOS: 'linux', cliPath: '/usr/bin/ssh-gate', dataDir: '/var/lib/ssh-gate' }, 'agent', 'my agent'))
+      .toBe("/usr/bin/ssh-gate --data-dir /var/lib/ssh-gate --issue-agent-token 'my agent'");
+    expect(tokenPrintCommand('linux', {}, 'admin')).toBe('ssh-gate --print-admin-token');
   });
 
   it('keeps the usual order for an unknown OS', () => {

@@ -439,7 +439,7 @@ func aiSessionBackendError(err error) any {
 	case errors.As(err, &toolErr):
 		return aiSessionError(toolErr.Code, toolErr.Message, toolErr.Extra)
 	case errors.Is(err, errShuttingDown):
-		return aiSessionError("shutting_down", "ssh-gete is shutting down", nil)
+		return aiSessionError("shutting_down", "ssh-gate is shutting down", nil)
 	default:
 		return aiSessionError("internal", "internal error", nil)
 	}

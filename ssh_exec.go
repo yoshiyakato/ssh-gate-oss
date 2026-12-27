@@ -51,7 +51,7 @@ func (b *cappedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.truncated {
-		return b.buf.String() + "\n[ssh-gete: output truncated]"
+		return b.buf.String() + "\n[ssh-gate: output truncated]"
 	}
 	return b.buf.String()
 }
@@ -234,7 +234,7 @@ func openSSHClientWithPolicy(ctx context.Context, conn Connection, policy hostKe
 	}
 	// The agent is only needed while authenticating.
 	defer closeAgent()
-	if os.Getenv("SSH_GETE_STRICT_HOSTKEY") == "1" {
+	if os.Getenv("SSH_GATE_STRICT_HOSTKEY") == "1" {
 		policy.Strict = true
 	}
 	addr := hostKeyAddress(conn)

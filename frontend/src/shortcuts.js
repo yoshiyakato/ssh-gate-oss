@@ -56,13 +56,13 @@ export function detectPlatform(nav = typeof navigator !== 'undefined' ? navigato
 
 /**
  * The platform for a window: 'browser' when the headless shim is loaded
- * (webadmin/headless-shim.js defines window.__sshGeteHeadless), otherwise
+ * (webadmin/headless-shim.js defines window.__sshGateHeadless), otherwise
  * detectPlatform(navigator).
  * @param {any} [win]
  * @returns {ShortcutPlatform}
  */
 export function shortcutPlatformFor(win = typeof window !== 'undefined' ? window : undefined) {
-  if (win && win.__sshGeteHeadless) return 'browser';
+  if (win && win.__sshGateHeadless) return 'browser';
   return detectPlatform(win && win.navigator);
 }
 

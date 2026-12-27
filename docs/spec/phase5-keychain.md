@@ -35,10 +35,10 @@
 | Linux | Secret Service を D-Bus で直接呼ぶ（`godbus/dbus/v5`、cgo 不要）。login コレクションを Unlock してから読み書き | Secret Service（`gsterjov/go-libsecret`、2016年）、KWallet、keyctl、pass、暗号化ファイル（jose2go） |
 | cgo 要否 | **不要**。3 OS とも `CGO_ENABLED=0` でクロスビルドできることを確認 | macOS の Keychain バックエンドは cgo 必須。`CGO_ENABLED=0` だと静かに Keychain が無くなり、file/pass にしか落ちない |
 | 追加される依存 | `zalando/go-keyring`、`danieljoos/wincred v1.2.3`、**`godbus/dbus/v5` が v5.1.0 → v5.2.2 に上がる**（Wails の間接依存。go-keyring 側が v5.2.2 を要求するため、MVS で上がる） | go-keychain、wincred、`godbus/dbus`（**v5 ではない旧パス**。Wails の v5 と二重に入る）、go-libsecret、jose2go、percent、x/term、testify |
-| 未署名ビルドの許可ダイアログ（§3 の懸念） | 項目の ACL が信頼するのは `/usr/bin/security`（Apple 署名）なので、**ssh-gete を再ビルドしても許可ダイアログは出ない**（ソースからの推論。実機の Keychain には書いていません。§9.3 の手動確認で確かめる） | 項目の ACL は呼び出したアプリを信頼する（`TrustedApplications: nil`）。未署名・ad-hoc 署名のビルドは毎回コード署名が変わるため、**ビルドのたびに「キーチェーンへのアクセスを許可」ダイアログが出る**。これが §3 で後回しにした理由そのもの |
-| 隔離の強さ（macOS） | 弱い。同じユーザーで動く任意のプロセスが `security find-generic-password -s ssh-gete -a … -w` を叩けば、ダイアログなしで読める | 強い。他アプリは許可ダイアログを経ないと読めない（ただし上記の UX 問題と引き換え） |
+| 未署名ビルドの許可ダイアログ（§3 の懸念） | 項目の ACL が信頼するのは `/usr/bin/security`（Apple 署名）なので、**ssh-gate を再ビルドしても許可ダイアログは出ない**（ソースからの推論。実機の Keychain には書いていません。§9.3 の手動確認で確かめる） | 項目の ACL は呼び出したアプリを信頼する（`TrustedApplications: nil`）。未署名・ad-hoc 署名のビルドは毎回コード署名が変わるため、**ビルドのたびに「キーチェーンへのアクセスを許可」ダイアログが出る**。これが §3 で後回しにした理由そのもの |
+| 隔離の強さ（macOS） | 弱い。同じユーザーで動く任意のプロセスが `security find-generic-password -s ssh-gate -a … -w` を叩けば、ダイアログなしで読める | 強い。他アプリは許可ダイアログを経ないと読めない（ただし上記の UX 問題と引き換え） |
 | Linux で無応答になる箇所 | `handlePrompt` が Prompt の完了シグナルを**タイムアウトなしで待つ**（`secret_service.go:187-` の `<-promptSignal`）。呼び出し側でタイムアウトが必要 | 同種（go-libsecret 経由）。さらにバックエンドの自動選択で pass や file のパスワード入力（端末）に落ちる可能性がある |
-| Wails ビルドへの影響 | macOS: Wails 自体が cgo を使うが、go-keyring は cgo を足さない。App Sandbox を有効にしない限り `/usr/bin/security` の exec は可能（ssh-gete は現状 Sandbox なし）。Windows/Linux: 影響なし | macOS: cgo とリンクするフレームワーク（Security, CoreFoundation）が増える。`build/darwin/Info.plist` の `CFBundleIdentifier` が `com.wails.{{.Name}}` のままだと ACL・アクセスグループの扱いが曖昧になる |
+| Wails ビルドへの影響 | macOS: Wails 自体が cgo を使うが、go-keyring は cgo を足さない。App Sandbox を有効にしない限り `/usr/bin/security` の exec は可能（ssh-gate は現状 Sandbox なし）。Windows/Linux: 影響なし | macOS: cgo とリンクするフレームワーク（Security, CoreFoundation）が増える。`build/darwin/Info.plist` の `CFBundleIdentifier` が `com.wails.{{.Name}}` のままだと ACL・アクセスグループの扱いが曖昧になる |
 
 **他の選択肢（採らない）**
 - `github.com/keybase/go-keychain` を macOS だけ直接使い、Windows は wincred、Linux は go-keyring の secret_service を使う「自前の合成」。隔離は強いが、cgo と §3 の許可ダイアログ問題をそのまま抱えるので、署名・公証の体制ができるまで採りません。
@@ -80,7 +80,7 @@ var (
 	ErrSecretTooBig      = errors.New("secret too big")
 )
 
-// newOSSecretStore は go-keyring を包む。service は "ssh-gete"。
+// newOSSecretStore は go-keyring を包む。service は "ssh-gate"。
 // 各呼び出しを goroutine で実行し、ctx が先に終わったら ErrSecretUnavailable を返す
 // （go-keyring 自体は ctx を受けないため、取り残された goroutine は完了を待って捨てる）。
 // 同じ account への同時 Get は singleflight でまとめる。
@@ -101,7 +101,7 @@ App 側に増やすもの（§6 で差し込む。実装は本フェーズの統
 
 ```go
 // App のフィールド（フェーズ0の差し替え口と同じ流儀）
-secrets     SecretStore           // 既定 newOSSecretStore("ssh-gete")。テストで差し替え
+secrets     SecretStore           // 既定 newOSSecretStore("ssh-gate")。テストで差し替え
 secretCache map[string]string     // account → 値。a.mu で保護。値の取得は a.mu の外
 ```
 
@@ -119,13 +119,13 @@ func (a *App) resolveCredential(ctx context.Context, conn Connection) (Connectio
 
 | 種類 | service | account |
 |---|---|---|
-| パスワード | `ssh-gete` | `conn/<connId>/password` |
-| 鍵のパスフレーズ | `ssh-gete` | `conn/<connId>/passphrase/<hex(sha256(expandPath(keyPath)))[:16]>` |
+| パスワード | `ssh-gate` | `conn/<connId>/password` |
+| 鍵のパスフレーズ | `ssh-gate` | `conn/<connId>/passphrase/<hex(sha256(expandPath(keyPath)))[:16]>` |
 
 - `connId` は不変の UUID（§2 の 5 番）なので、名前を変えてもキーは変わりません。キーチェーンの一覧に**ホスト名やユーザー名が出ない**のも利点です。
 - パスフレーズは §5.5 の「`(connId, keyPath のハッシュ)` をキーにする」に合わせます。鍵のパスを変えたら別のキーになり、古いキーは §5.2 の `secret_gc` で消します。
-- Windows の TargetName は `ssh-gete:conn/<id>/password` になります（go-keyring が `service:user` に連結する）。
-- テスト・開発ビルドは service を変えられるようにします（環境変数 `SSH_GETE_KEYRING_SERVICE`。既定 `ssh-gete`。newTestApp は `SSH_GETE_*` を隔離するので本番の項目に触れません）。
+- Windows の TargetName は `ssh-gate:conn/<id>/password` になります（go-keyring が `service:user` に連結する）。
+- テスト・開発ビルドは service を変えられるようにします（環境変数 `SSH_GATE_KEYRING_SERVICE`。既定 `ssh-gate`。newTestApp は `SSH_GATE_*` を隔離するので本番の項目に触れません）。
 
 ---
 
@@ -235,15 +235,15 @@ func (a *App) resolveCredential(ctx context.Context, conn Connection) (Connectio
 
 ### 9.2 実キーチェーンの結合テスト（任意。ビルドタグ `keyring_integration`）
 
-- service は `ssh-gete-test-<乱数>`、終了時に `keyring.DeleteAll(service)` で片付ける。
+- service は `ssh-gate-test-<乱数>`、終了時に `keyring.DeleteAll(service)` で片付ける。
 - macOS / Windows の GitHub Actions ランナーは、そのまま実行できる見込み（login keychain / Credential Manager がある）。
 - Linux は `dbus-run-session -- sh -c 'echo -n test | gnome-keyring-daemon --unlock --components=secrets; go test -tags keyring_integration ./...'` で Secret Service を立てる（go-keyring 本家の CI と同じ方式）。
 - 確かめること: 改行・非 ASCII・2000 バイトのパスワードが往復で一致する。上書きできる。無い項目の Delete が nil になる。
 
 ### 9.3 手動確認（リリース前に 1 回）
 
-- macOS: 未署名で `wails build` → 保存 → 再ビルド → 起動して接続し、**許可ダイアログが出ない**こと。キーチェーンアクセスで `ssh-gete` の項目の名前が UUID だけであること。1 回の Get にかかる時間（目安 20〜50ms）を測る。
-- Windows: 資格情報マネージャーの「Windows 資格情報 → 汎用資格情報」に `ssh-gete:conn/...` が出ること。
+- macOS: 未署名で `wails build` → 保存 → 再ビルド → 起動して接続し、**許可ダイアログが出ない**こと。キーチェーンアクセスで `ssh-gate` の項目の名前が UUID だけであること。1 回の Get にかかる時間（目安 20〜50ms）を測る。
+- Windows: 資格情報マネージャーの「Windows 資格情報 → 汎用資格情報」に `ssh-gate:conn/...` が出ること。
 - Linux（GNOME）: キーリングをロックした状態で GUI から接続 → ロック解除ダイアログが出る。MCP から実行 → 5 秒以内に `credential_unavailable` で戻る。
 
 ---
@@ -252,7 +252,7 @@ func (a *App) resolveCredential(ctx context.Context, conn Connection) (Connectio
 
 1. **macOS の隔離の強さと UX のどちらを取るか**
    - (a) go-keyring（`/usr/bin/security` 経由）。ダイアログなし。同じユーザーの他プロセスはダイアログなしで読める。（本書の推奨）
-   - (b) cgo の Keychain API で「ssh-gete だけを信頼」する。他アプリからの読み出しはダイアログが必要になる。代わりに開発者 ID での署名と公証が前提になり、未署名ビルドはビルドのたびにダイアログが出る。
+   - (b) cgo の Keychain API で「ssh-gate だけを信頼」する。他アプリからの読み出しはダイアログが必要になる。代わりに開発者 ID での署名と公証が前提になり、未署名ビルドはビルドのたびにダイアログが出る。
 2. **キーチェーンが使えない環境（ヘッドレスの Linux、D-Bus なし）での保存**
    - (a) 保存を失敗させ、「このセッションだけ使う」を選ばせる。（推奨。平文を増やさない）
    - (b) 警告を出したうえで、従来どおり DB（0600）に保存できるようにする。

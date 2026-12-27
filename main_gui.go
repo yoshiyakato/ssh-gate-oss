@@ -22,7 +22,7 @@ func runCLIFromGUI(args []string) (code int, handled bool) {
 	opts, err := parseCLI(args, true)
 	if err != nil {
 		attachParentConsole()
-		fmt.Fprintf(os.Stderr, "ssh-gete: %v\n\n%s", err, cliUsage())
+		fmt.Fprintf(os.Stderr, "ssh-gate: %v\n\n%s", err, cliUsage())
 		return exitUsage, true
 	}
 	if !opts.wantsHeadless() {

@@ -8,7 +8,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// On Windows the 0600 / 0700 modes ssh-gete sets do not limit who can read a
+// On Windows the 0600 / 0700 modes ssh-gate sets do not limit who can read a
 // file: it inherits the ACL of its parent, which under %APPDATA% may grant
 // other principals access. The config directory, the database (with its
 // -wal, -shm, lock, .bak-v* copies) and the *.migrated files hold the shared

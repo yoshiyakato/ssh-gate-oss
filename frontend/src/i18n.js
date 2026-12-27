@@ -27,7 +27,7 @@ export const BASE_I18N = {
     'nav.terminal': 'ターミナル',
     'nav.settings': 'MCP待受設定',
     'title.settings': 'MCPサーバー待受設定',
-    'breadcrumb.root': 'ssh-gete',
+    'breadcrumb.root': 'ssh-gate',
 
     'mcp.status.running': '起動中',
     'mcp.status.error': 'エラー',
@@ -58,7 +58,7 @@ export const BASE_I18N = {
     'mcp.bypassOff': 'Bearer認証が無効なため、エージェントの「承認省略」は停止しています。名乗るだけで省略できてしまうためです。',
     'mcp.generateToken': 'トークンを発行してBearerを有効化',
     'mcp.tokenOnce': '発行したトークン（この画面を離れると再表示できません）',
-    'mcp.tokenFromEnv': '環境変数 SSH_GETE_TOKEN で指定中（保存されません）',
+    'mcp.tokenFromEnv': '環境変数 SSH_GATE_TOKEN で指定中（保存されません）',
     'mcp.localURL': 'このPCから',
     'mcp.lanURL': 'LANから（既定ルートのIF）',
     'mcp.lanUnreachable': '到達不可：待受が {addr} のため。LANから使うには待受を 0.0.0.0 にし、Bearerを有効にしてください',
@@ -99,7 +99,7 @@ export const BASE_I18N = {
     'hist.action': '操作',
 
     'mcp.title': 'MCPサーバー待受設定',
-    'mcp.subtitle': 'ローカルエージェントがssh-geteを使うためのHTTP MCP待受を管理します。',
+    'mcp.subtitle': 'ローカルエージェントがssh-gateを使うためのHTTP MCP待受を管理します。',
     'mcp.enable': 'MCP待受を有効化',
     'mcp.bearer': 'Bearer認証',
     'mcp.listenAddress': '待受アドレス',
@@ -179,7 +179,7 @@ export const BASE_I18N = {
     'nav.terminal': 'Terminal',
     'nav.settings': 'MCP Listener',
     'title.settings': 'MCP Server Listener Settings',
-    'breadcrumb.root': 'ssh-gete',
+    'breadcrumb.root': 'ssh-gate',
 
     'mcp.status.running': 'Running',
     'mcp.status.error': 'Error',
@@ -210,7 +210,7 @@ export const BASE_I18N = {
     'mcp.bypassOff': 'Bearer auth is off, so agent approval bypass is disabled — an agent name alone proves nothing.',
     'mcp.generateToken': 'Issue token and enable Bearer',
     'mcp.tokenOnce': 'Issued token (not shown again after you leave this page)',
-    'mcp.tokenFromEnv': 'Set by SSH_GETE_TOKEN environment variable (not stored)',
+    'mcp.tokenFromEnv': 'Set by SSH_GATE_TOKEN environment variable (not stored)',
     'mcp.localURL': 'From this PC',
     'mcp.lanURL': 'From LAN (default-route interface)',
     'mcp.lanUnreachable': 'Unreachable: listening on {addr}. To use it from the LAN, listen on 0.0.0.0 with Bearer enabled',
@@ -251,7 +251,7 @@ export const BASE_I18N = {
     'hist.action': 'Action',
 
     'mcp.title': 'MCP Server Listener Settings',
-    'mcp.subtitle': 'Manage the HTTP MCP listener that local agents use to call ssh-gete.',
+    'mcp.subtitle': 'Manage the HTTP MCP listener that local agents use to call ssh-gate.',
     'mcp.enable': 'Enable MCP Listener',
     'mcp.bearer': 'Bearer Auth',
     'mcp.listenAddress': 'Listen Address',

@@ -39,7 +39,7 @@ func runHeadlessForExit(t *testing.T, dir string) (int, string) {
 	done := make(chan int, 1)
 	// isolateEnv's MCP port was released too, so the kernel may hand it out again.
 	listen := "127.0.0.1:" + strconv.Itoa(wireFreePort(t))
-	for listen == os.Getenv("SSH_GETE_MCP_ADDR") {
+	for listen == os.Getenv("SSH_GATE_MCP_ADDR") {
 		listen = "127.0.0.1:" + strconv.Itoa(wireFreePort(t))
 	}
 	opts := CLIOptions{Headless: true, DataDir: dir, Listen: listen}
@@ -58,15 +58,15 @@ func runHeadlessForExit(t *testing.T, dir string) (int, string) {
 }
 
 // 1. Headless refuses to start when an MCP Bearer (the effective one or the
-// saved one SSH_GETE_TOKEN hides) equals the admin password.
+// saved one SSH_GATE_TOKEN hides) equals the admin password.
 func TestHeadlessRefusesBearerEqualToAdminPassword(t *testing.T) {
 	const pw = "shared-admin-password-0123456789"
-	t.Run("SSH_GETE_TOKEN", func(t *testing.T) {
+	t.Run("SSH_GATE_TOKEN", func(t *testing.T) {
 		dir := isolateEnv(t)
 		if err := setAdminPasswordFile(filepath.Join(dir, adminPasswordFileName), pw, nil); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("SSH_GETE_TOKEN", pw)
+		t.Setenv("SSH_GATE_TOKEN", pw)
 		code, stderr := runHeadlessForExit(t, dir)
 		if code != exitUsage || !strings.Contains(stderr, "管理パスワード") {
 			t.Fatalf("exit %d, want %d; stderr:\n%s", code, exitUsage, stderr)
@@ -85,9 +85,9 @@ func TestHeadlessRefusesBearerEqualToAdminPassword(t *testing.T) {
 		if err := setAdminPasswordFile(filepath.Join(dir, adminPasswordFileName), pw, nil); err != nil {
 			t.Fatal(err)
 		}
-		// The saved Bearer is hidden by SSH_GETE_TOKEN, but unsetting it
+		// The saved Bearer is hidden by SSH_GATE_TOKEN, but unsetting it
 		// would bring it back.
-		t.Setenv("SSH_GETE_TOKEN", "another-mcp-bearer-0123456789abc")
+		t.Setenv("SSH_GATE_TOKEN", "another-mcp-bearer-0123456789abc")
 		code, stderr := runHeadlessForExit(t, dir)
 		if code != exitUsage || !strings.Contains(stderr, "管理パスワード") {
 			t.Fatalf("exit %d, want %d; stderr:\n%s", code, exitUsage, stderr)
@@ -98,7 +98,7 @@ func TestHeadlessRefusesBearerEqualToAdminPassword(t *testing.T) {
 		if err := setAdminPasswordFile(filepath.Join(dir, adminPasswordFileName), pw, nil); err != nil {
 			t.Fatal(err)
 		}
-		t.Setenv("SSH_GETE_TOKEN", "another-mcp-bearer-0123456789abc")
+		t.Setenv("SSH_GATE_TOKEN", "another-mcp-bearer-0123456789abc")
 		if code, stderr := runHeadlessForExit(t, dir); code != -1 {
 			t.Fatalf("exit %d, want a running server; stderr:\n%s", code, stderr)
 		}
@@ -388,7 +388,7 @@ func TestExecuteCommandDedupeDoesNotLeakAISessionLine(t *testing.T) {
 // the same data": headless exits 3, not 1.
 func TestHeadlessExitsLockedWhenStoreLockHeld(t *testing.T) {
 	dir := isolateEnv(t)
-	lock, err := acquireStoreLock(filepath.Join(dir, "ssh-gete.sqlite"))
+	lock, err := acquireStoreLock(filepath.Join(dir, "ssh-gate.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +402,7 @@ func TestHeadlessExitsLockedWhenStoreLockHeld(t *testing.T) {
 // 11. The shipped unit lets Go read the interface addresses (netlink), and a
 // failure to read them is logged instead of silently dropping origins.
 func TestSystemdUnitAllowsNetlinkAndAddrFailureIsLogged(t *testing.T) {
-	b, err := os.ReadFile("deploy/systemd/ssh-gete.service")
+	b, err := os.ReadFile("deploy/systemd/ssh-gate.service")
 	if err != nil {
 		t.Fatal(err)
 	}

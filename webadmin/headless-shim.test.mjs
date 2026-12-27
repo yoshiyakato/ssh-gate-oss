@@ -235,7 +235,7 @@ test('a call posts the arguments as a JSON array with the CSRF header', async ()
   assert.equal(f.init.method, 'POST');
   assert.equal(f.init.credentials, 'same-origin');
   assert.equal(f.init.headers['Content-Type'], 'application/json');
-  assert.equal(f.init.headers['X-SSH-Gete-CSRF'], '1');
+  assert.equal(f.init.headers['X-SSH-Gate-CSRF'], '1');
   assert.equal(f.init.body, '[{"id":"","name":"prod web"},null]');
 });
 
@@ -350,7 +350,7 @@ test('a throwing listener does not stop the others', () => {
 test('the SSE parser handles split chunks, CRLF, comments, id and multi-line data', () => {
   const { win } = load();
   const out = [];
-  const feed = win.__sshGeteHeadless.createSSEParser((m) => out.push(m));
+  const feed = win.__sshGateHeadless.createSSEParser((m) => out.push(m));
   feed(': ping\n\n');
   feed('id: e-1\r\nda');
   feed('ta: {"a":\r');
@@ -371,7 +371,7 @@ test('the SSE parser handles split chunks, CRLF, comments, id and multi-line dat
 test('an id-only block with no data is not dispatched', () => {
   const { win } = load();
   const out = [];
-  const feed = win.__sshGeteHeadless.createSSEParser((m) => out.push(m));
+  const feed = win.__sshGateHeadless.createSSEParser((m) => out.push(m));
   feed('id: 1\n\n');
   assert.equal(out.length, 0);
 });
@@ -386,7 +386,7 @@ test('the event stream is fetched with the CSRF header and events reach subscrib
   await settle();
   const f = h.eventFetches()[0];
   assert.equal(f.init.method, 'GET');
-  assert.equal(f.init.headers['X-SSH-Gete-CSRF'], '1');
+  assert.equal(f.init.headers['X-SSH-Gate-CSRF'], '1');
   assert.equal(f.init.headers['Last-Event-ID'], undefined);
   s.push(': ping\n\n');
   s.push(event('ep-1', 'terminal:data', { id: 'TERM-1', data: 'aGk=' }, 2));
@@ -394,7 +394,7 @@ test('the event stream is fetched with the CSRF header and events reach subscrib
   await settle();
   same(data, [{ id: 'TERM-1', data: 'aGk=' }]);
   same(sessions, [{ sessionsSeq: 7 }]);
-  assert.equal(h.win.__sshGeteHeadless.badgeState(), 'online');
+  assert.equal(h.win.__sshGateHeadless.badgeState(), 'online');
 });
 
 test('reconnects with Last-Event-ID and backs off 0.5s doubling to 10s, reset after a success', async () => {
@@ -406,7 +406,7 @@ test('reconnects with Last-Event-ID and backs off 0.5s doubling to 10s, reset af
   s1.push(event('ep-41', 'x', {}));
   s1.end();
   await settle();
-  assert.equal(h.win.__sshGeteHeadless.badgeState(), 'offline');
+  assert.equal(h.win.__sshGateHeadless.badgeState(), 'offline');
   const delays = [];
   for (let i = 0; i < 8; i++) {
     delays.push(h.fireTimer());
@@ -417,7 +417,7 @@ test('reconnects with Last-Event-ID and backs off 0.5s doubling to 10s, reset af
   assert.equal(fs.length, 9);
   for (const f of fs.slice(1)) assert.equal(f.init.headers['Last-Event-ID'], 'ep-41');
   // s2 connected (200) → backoff resets.
-  assert.equal(h.win.__sshGeteHeadless.backoffMs(), 500);
+  assert.equal(h.win.__sshGateHeadless.backoffMs(), 500);
   s2.end();
   await settle();
   assert.equal(h.fireTimer(), 500);
@@ -495,9 +495,9 @@ test('headless:shutdown marks the badge', async () => {
   s.push(event('e-1', 'headless:shutdown', {}));
   s.end();
   await settle();
-  assert.equal(h.win.__sshGeteHeadless.badgeState(), 'shutdown');
+  assert.equal(h.win.__sshGateHeadless.badgeState(), 'shutdown');
   const badge = h.bodyChildren[0];
-  assert.equal(badge.id, 'ssh-gete-headless-badge');
+  assert.equal(badge.id, 'ssh-gate-headless-badge');
   assert.match(badge.children[1].textContent, /server has stopped/);
 });
 
@@ -518,7 +518,7 @@ test('logout posts /api/logout with the CSRF header and goes to /login', async (
   await settle();
   const f = h.fetches.find((x) => x.url === '/api/logout');
   assert.equal(f.init.method, 'POST');
-  assert.equal(f.init.headers['X-SSH-Gete-CSRF'], '1');
+  assert.equal(f.init.headers['X-SSH-Gate-CSRF'], '1');
   assert.equal(f.init.headers['Content-Type'], 'application/json');
   same(h.assigned, ['/login']);
 });
@@ -533,7 +533,7 @@ test('Environment() fetches /api/env once and returns the server platform', asyn
   assert.equal(a, b);
   const f = h.fetches.filter((x) => x.url === '/api/env');
   assert.equal(f.length, 1);
-  assert.equal(f[0].init.headers['X-SSH-Gete-CSRF'], '1');
+  assert.equal(f[0].init.headers['X-SSH-Gate-CSRF'], '1');
 });
 
 test('Environment() retries after a failure', async () => {
@@ -579,8 +579,8 @@ test('window queries, notifications, Quit and title', async () => {
   assert.equal(rt.CanResolveFilePaths(), false);
   assert.equal(await rt.IsNotificationAvailable(), false);
   assert.equal(await rt.SendNotification({}), undefined);
-  rt.WindowSetTitle('ssh-gete');
-  assert.equal(h.win.document.title, 'ssh-gete');
+  rt.WindowSetTitle('ssh-gate');
+  assert.equal(h.win.document.title, 'ssh-gate');
   rt.Quit();
   assert.equal(h.logs.at(-1)[0], 'warn');
   rt.WindowReload();
@@ -598,7 +598,7 @@ test('the shim contains no eval or inline-script constructs (CSP script-src self
 // Review finding 5: every /api/* request carries the session key login.js
 // stored; logout forgets it; without a stored key the header is left out.
 test('the session key from localStorage is sent on calls, events, env and logout', async () => {
-  const storage = { 'ssh-gete-session-key': 'key-123' };
+  const storage = { 'ssh-gate-session-key': 'key-123' };
   const h = load({ storage, api: () => jsonResponse(200, { result: 'x' }) });
   await h.win.go.main.App.GetInitialData();
   await h.win.runtime.Environment();
@@ -606,23 +606,23 @@ test('the session key from localStorage is sent on calls, events, env and logout
   for (const url of ['/api/call/GetInitialData', '/api/env', '/api/events']) {
     const f = h.fetches.find((x) => x.url === url);
     assert.ok(f, 'no fetch of ' + url);
-    assert.equal(f.init.headers['X-SSH-Gete-Session'], 'key-123', url);
+    assert.equal(f.init.headers['X-SSH-Gate-Session'], 'key-123', url);
   }
   // A re-login in another tab replaces the key; the next call uses it.
-  storage['ssh-gete-session-key'] = 'key-456';
+  storage['ssh-gate-session-key'] = 'key-456';
   await h.win.go.main.App.GetInitialData();
-  assert.equal(h.fetches.at(-1).init.headers['X-SSH-Gete-Session'], 'key-456');
+  assert.equal(h.fetches.at(-1).init.headers['X-SSH-Gate-Session'], 'key-456');
   const badgeButton = h.bodyChildren[0] && h.bodyChildren[0].children[2];
   assert.ok(badgeButton, 'no logout button');
   badgeButton.handlers.click();
   await settle();
   const lo = h.fetches.find((x) => x.url === '/api/logout');
-  assert.equal(lo.init.headers['X-SSH-Gete-Session'], 'key-456');
-  assert.equal('ssh-gete-session-key' in storage, false, 'logout kept the key');
+  assert.equal(lo.init.headers['X-SSH-Gate-Session'], 'key-456');
+  assert.equal('ssh-gate-session-key' in storage, false, 'logout kept the key');
 });
 
 test('without a stored session key no session header is sent', async () => {
   const h = load({ api: () => jsonResponse(200, { result: 'x' }) });
   await h.win.go.main.App.GetInitialData();
-  assert.equal('X-SSH-Gete-Session' in h.fetches.at(-1).init.headers, false);
+  assert.equal('X-SSH-Gate-Session' in h.fetches.at(-1).init.headers, false);
 });

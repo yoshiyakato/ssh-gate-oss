@@ -47,7 +47,7 @@ import (
 const (
 	webAdminDefaultListen = "127.0.0.1:8788"
 	webAPIBodyLimit       = 1 << 20
-	webCSRFHeader         = "X-SSH-Gete-CSRF"
+	webCSRFHeader         = "X-SSH-Gate-CSRF"
 	webShimPath           = "/headless-shim.js"
 	webShimFile           = "headless-shim.js"
 	webLoginFile          = "login.html"
@@ -543,7 +543,7 @@ func loadOrCreateSelfSigned(dir string, hosts []string, now time.Time) (tls.Cert
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
-		Subject:               pkix.Name{CommonName: "ssh-gete web admin (self-signed)"},
+		Subject:               pkix.Name{CommonName: "ssh-gate web admin (self-signed)"},
 		NotBefore:             now.Add(-time.Hour),
 		NotAfter:              now.Add(webSelfSignedDays * 24 * time.Hour),
 		KeyUsage:              x509.KeyUsageDigitalSignature,

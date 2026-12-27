@@ -80,10 +80,10 @@ jobs:
       # machine without GTK / WebKit (the runner has none installed here).
       - name: Linux static build
         run: |
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags headless -trimpath -o ssh-gete-headless .
-          ldd ssh-gete-headless 2>&1 | grep -q 'not a dynamic executable' || { echo "::error::not statically linked"; ldd ssh-gete-headless; exit 1; }
-          ./ssh-gete-headless --version
-          rm -f ssh-gete-headless
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags headless -trimpath -o ssh-gate-headless .
+          ldd ssh-gate-headless 2>&1 | grep -q 'not a dynamic executable' || { echo "::error::not statically linked"; ldd ssh-gate-headless; exit 1; }
+          ./ssh-gate-headless --version
+          rm -f ssh-gate-headless
       - name: Cross-build headless
         run: |
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
@@ -116,28 +116,28 @@ jobs:
         run: |
           test -f frontend/dist/index.html
           mkdir -p dist/linux-amd64
-          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags headless -trimpath -o dist/linux-amd64/ssh-gete .
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -tags headless -trimpath -o dist/linux-amd64/ssh-gate .
       - name: Build the image
-        run: DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f deploy/docker/Dockerfile -t ssh-gete:smoke .
+        run: DOCKER_BUILDKIT=1 docker build --platform linux/amd64 -f deploy/docker/Dockerfile -t ssh-gate:smoke .
       - name: Smoke run on a fresh named volume
         run: |
           set -eu
-          docker volume create ssh-gete-smoke
-          docker run --rm -v ssh-gete-smoke:/data --entrypoint /usr/local/bin/ssh-gete ssh-gete:smoke --version
-          tok="$(docker run --rm -v ssh-gete-smoke:/data ssh-gete:smoke --print-admin-token)"
+          docker volume create ssh-gate-smoke
+          docker run --rm -v ssh-gate-smoke:/data --entrypoint /usr/local/bin/ssh-gate ssh-gate:smoke --version
+          tok="$(docker run --rm -v ssh-gate-smoke:/data ssh-gate:smoke --print-admin-token)"
           case "${tok}" in sgadm_*) ;; *) echo "::error::--print-admin-token did not print a token"; exit 1 ;; esac
           # Same port on both sides: a remapped port needs web.publicURL, or the
           # Host / Origin check answers 403 (docs/headless.md §8).
-          docker run -d --name ssh-gete-smoke -p 127.0.0.1:8788:8788 -v ssh-gete-smoke:/data ssh-gete:smoke
+          docker run -d --name ssh-gate-smoke -p 127.0.0.1:8788:8788 -v ssh-gate-smoke:/data ssh-gate:smoke
           ok=""
           for i in $(seq 1 30); do
             if curl -fsSk -o /dev/null https://127.0.0.1:8788/login; then ok=1; break; fi
             sleep 1
           done
-          docker logs ssh-gete-smoke 2>&1 | grep -v "${tok}" || true
+          docker logs ssh-gate-smoke 2>&1 | grep -v "${tok}" || true
           [ -n "${ok}" ] || { echo "::error::the container did not serve /login"; exit 1; }
-          [ "$(docker inspect -f '{{.State.Running}}' ssh-gete-smoke)" = true ] || { echo "::error::the container exited"; exit 1; }
-          docker rm -f ssh-gete-smoke
+          [ "$(docker inspect -f '{{.State.Running}}' ssh-gate-smoke)" = true ] || { echo "::error::the container exited"; exit 1; }
+          docker rm -f ssh-gate-smoke
 
   frontend:
     runs-on: ubuntu-latest

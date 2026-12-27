@@ -34,7 +34,7 @@ func TestHeadlessBuildHasNoWailsOrCgo(t *testing.T) {
 		}
 	}
 
-	bin := filepath.Join(t.TempDir(), "ssh-gete")
+	bin := filepath.Join(t.TempDir(), "ssh-gate")
 	build := exec.Command(goBin, "build", "-tags", "headless", "-o", bin, ".")
 	build.Env = env
 	if out, err := build.CombinedOutput(); err != nil {

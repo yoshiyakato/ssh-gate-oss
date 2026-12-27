@@ -383,9 +383,9 @@ func TestEnvSecretStore(t *testing.T) {
 
 func TestEnvSecretStoreDefaultsAndConcurrency(t *testing.T) {
 	ctx := context.Background()
-	t.Setenv("SSH_GETE_TEST_PW", "real-env")
+	t.Setenv("SSH_GATE_TEST_PW", "real-env")
 	e := newEnvSecretStore(nil, nil)
-	e.bind("conn/1/password", "SSH_GETE_TEST_PW")
+	e.bind("conn/1/password", "SSH_GATE_TEST_PW")
 	if v, err := e.Get(ctx, "conn/1/password"); err != nil || v != "real-env" {
 		t.Fatalf("os.LookupEnv default: %q, %v", v, err)
 	}
@@ -406,7 +406,7 @@ func TestEnvSecretStoreDefaultsAndConcurrency(t *testing.T) {
 			defer wg.Done()
 			for j := 0; j < 50; j++ {
 				a := fmt.Sprintf("conn/%d/password", j%5)
-				e.bind(a, "SSH_GETE_TEST_PW")
+				e.bind(a, "SSH_GATE_TEST_PW")
 				_, _ = e.Get(ctx, a)
 				_ = e.bound()
 			}
@@ -418,7 +418,7 @@ func TestEnvSecretStoreDefaultsAndConcurrency(t *testing.T) {
 func TestSelectSecretBackend(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(keyringBackendEnv, "")
-	t.Setenv(keyringServiceEnv, "ssh-gete-test")
+	t.Setenv(keyringServiceEnv, "ssh-gate-test")
 
 	lowerOf := func(t *testing.T, s SecretStore, env *envSecretStore) SecretStore {
 		t.Helper()
@@ -432,7 +432,7 @@ func TestSelectSecretBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ks, ok := lowerOf(t, s, env).(*osSecretStore); !ok || ks.service != "ssh-gete-test" {
+	if ks, ok := lowerOf(t, s, env).(*osSecretStore); !ok || ks.service != "ssh-gate-test" {
 		t.Fatalf("default backend = %T", env.lower)
 	}
 	s, env, _ = selectSecretBackend("Keychain", "", dir)
@@ -469,31 +469,31 @@ func TestSelectSecretBackend(t *testing.T) {
 		t.Fatal("secrets.file accepted without backend: file")
 	}
 
-	// SSH_GETE_KEYRING wins over the configuration.
+	// SSH_GATE_KEYRING wins over the configuration.
 	t.Setenv(keyringBackendEnv, "memory")
 	_, env, _ = selectSecretBackend("file", "", dir)
 	if _, ok := env.lower.(*memorySecretStore); !ok {
-		t.Fatalf("SSH_GETE_KEYRING=memory over file = %T", env.lower)
+		t.Fatalf("SSH_GATE_KEYRING=memory over file = %T", env.lower)
 	}
 	t.Setenv(keyringBackendEnv, "FILE")
 	_, env, _ = selectSecretBackend("keychain", "", dir)
 	if _, ok := env.lower.(*fileSecretStore); !ok {
-		t.Fatalf("SSH_GETE_KEYRING=file over keychain = %T", env.lower)
+		t.Fatalf("SSH_GATE_KEYRING=file over keychain = %T", env.lower)
 	}
 	t.Setenv(keyringBackendEnv, "env")
 	_, env, _ = selectSecretBackend("", "", dir)
 	if _, ok := env.lower.(denySecretStore); !ok {
-		t.Fatalf("SSH_GETE_KEYRING=env = %T", env.lower)
+		t.Fatalf("SSH_GATE_KEYRING=env = %T", env.lower)
 	}
 	// Other values of the variable are ignored (as before), never an error.
 	for _, v := range []string{"keychain", "bogus"} {
 		t.Setenv(keyringBackendEnv, v)
 		_, env, err := selectSecretBackend("memory", "", dir)
 		if err != nil {
-			t.Fatalf("SSH_GETE_KEYRING=%s: %v", v, err)
+			t.Fatalf("SSH_GATE_KEYRING=%s: %v", v, err)
 		}
 		if _, ok := env.lower.(*memorySecretStore); !ok {
-			t.Fatalf("SSH_GETE_KEYRING=%s overrode the configuration: %T", v, env.lower)
+			t.Fatalf("SSH_GATE_KEYRING=%s overrode the configuration: %T", v, env.lower)
 		}
 	}
 }
@@ -534,7 +534,7 @@ func TestProbeSecretStore(t *testing.T) {
 // backend chosen before NewApp (§7.1), here the secrets file.
 func TestNewAppMigratesIntoSelectedFileBackend(t *testing.T) {
 	dir := isolateEnv(t)
-	t.Setenv("SSH_GETE_NO_SEED", "1")
+	t.Setenv("SSH_GATE_NO_SEED", "1")
 	t.Setenv(keyringBackendEnv, "")
 	store, err := openStore(defaultDatabasePath())
 	if err != nil {
@@ -569,13 +569,13 @@ func TestNewAppMigratesIntoSelectedFileBackend(t *testing.T) {
 
 	// An env binding on top: SaveConnection with the env value succeeds and
 	// nothing new is written to the file.
-	t.Setenv("SSH_GETE_TEST_PW2", "env-secret")
+	t.Setenv("SSH_GATE_TEST_PW2", "env-secret")
 	saved := app.SaveConnection(Connection{Name: "env", Type: "SSH", Host: "10.0.0.10", Port: 22, User: "u",
 		AuthMethod: "パスワード保管", Tags: []string{}})
 	if !saved.OK {
 		t.Fatalf("save: %s", saved.Message)
 	}
-	env.bind(passwordAccount(saved.ID), "SSH_GETE_TEST_PW2")
+	env.bind(passwordAccount(saved.ID), "SSH_GATE_TEST_PW2")
 	conn, _ := app.connectionByID(saved.ID)
 	conn.Credential = "env-secret"
 	if r := app.SaveConnection(conn); !r.OK {
@@ -600,7 +600,7 @@ func TestSelectSecretBackendMemoryOnlyInTests(t *testing.T) {
 	if _, _, err := selectSecretBackend("memory", "", t.TempDir()); err == nil {
 		t.Fatal("memory backend accepted outside tests")
 	}
-	// SSH_GETE_KEYRING=memory is ignored (with a warning), so the configured
+	// SSH_GATE_KEYRING=memory is ignored (with a warning), so the configured
 	// backend is used instead of silently dropping secrets.
 	t.Setenv(keyringBackendEnv, "memory")
 	if got, err := effectiveSecretBackend("file"); err != nil || got != secretBackendFile {
@@ -611,6 +611,6 @@ func TestSelectSecretBackendMemoryOnlyInTests(t *testing.T) {
 	}
 	t.Setenv(keyringBackendEnv, "file")
 	if got, _ := effectiveSecretBackend("keychain"); got != secretBackendFile {
-		t.Fatalf("SSH_GETE_KEYRING=file = %q", got)
+		t.Fatalf("SSH_GATE_KEYRING=file = %q", got)
 	}
 }

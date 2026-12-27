@@ -557,7 +557,7 @@ func (a *App) approve(id string, command string, opts approveOptions) ActionResu
 
 // execErrorMarker starts the local execution error that finishRequest
 // appends to stderr.
-const execErrorMarker = "[ssh-gete error] "
+const execErrorMarker = "[ssh-gate error] "
 
 // agentStderr is the stderr an agent may see. The appended local error can
 // name the real host:port, host key fingerprints and local key paths, which
@@ -586,7 +586,7 @@ func agentErrorMessage(errorKind string) string {
 	case "hostkey":
 		return "host key verification failed: the presented key does not match the trusted key"
 	case "hostkey_unknown":
-		return "host key is not trusted yet; ask the human to connect once from the ssh-gete GUI"
+		return "host key is not trusted yet; ask the human to connect once from the ssh-gate GUI"
 	case "timeout":
 		return "command timed out"
 	case "canceled":
@@ -898,7 +898,7 @@ func (r *execReservation) release() {
 	})
 }
 
-// stopCauseOf returns why ssh-gete stopped ctx (disconnect, shutdown, gone
+// stopCauseOf returns why ssh-gate stopped ctx (disconnect, shutdown, gone
 // client), or nil while it runs or for any other end.
 func stopCauseOf(ctx context.Context) error {
 	if ctx.Err() == nil {
@@ -979,7 +979,7 @@ func (a *App) withStopCause(parent context.Context, err error) error {
 	return fmt.Errorf("%w: %w", cause, err)
 }
 
-// isStopCause reports whether err is one of the reasons ssh-gete itself
+// isStopCause reports whether err is one of the reasons ssh-gate itself
 // cancels an execution.
 func isStopCause(err error) bool {
 	return errors.Is(err, errDisconnected) || errors.Is(err, errShuttingDown) || errors.Is(err, errClientGone)

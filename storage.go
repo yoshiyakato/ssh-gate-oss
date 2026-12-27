@@ -82,15 +82,15 @@ func newID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// errAnotherInstance is returned by openStore when another ssh-gete process
+// errAnotherInstance is returned by openStore when another ssh-gate process
 // (or another Store in this process) already has the database open. The
 // second instance must not touch it: recoverInterruptedRequests would turn
 // the first one's running commands into interrupted (audit #3).
-var errAnotherInstance = errors.New("別の ssh-gete が同じデータを使用中のため、保存先を開けません。起動中の ssh-gete を使うか、終了してから起動し直してください / Another ssh-gete instance is using the same data; use it, or quit it and start again")
+var errAnotherInstance = errors.New("別の ssh-gate が同じデータを使用中のため、保存先を開けません。起動中の ssh-gate を使うか、終了してから起動し直してください / Another ssh-gate instance is using the same data; use it, or quit it and start again")
 
 // errNoConfigDir is returned for an empty database path: appConfigDir found
 // no per-user directory and there is no safe fallback (audit #23).
-var errNoConfigDir = errors.New("設定の保存先（ユーザーの設定ディレクトリまたはホームディレクトリ）が見つかりません。SSH_GETE_CONFIG_DIR を指定してください / No per-user config directory or home directory was found; set SSH_GETE_CONFIG_DIR")
+var errNoConfigDir = errors.New("設定の保存先（ユーザーの設定ディレクトリまたはホームディレクトリ）が見つかりません。SSH_GATE_CONFIG_DIR を指定してください / No per-user config directory or home directory was found; set SSH_GATE_CONFIG_DIR")
 
 func openStore(path string) (*Store, error) {
 	if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) {
@@ -289,7 +289,7 @@ func (s *Store) migrate() error {
 		return err
 	}
 	if s.prevVersion > schemaVersion {
-		return fmt.Errorf("このデータベースは新しいバージョン(v%d)の ssh-gete で作成されています。アプリを更新してください", s.prevVersion)
+		return fmt.Errorf("このデータベースは新しいバージョン(v%d)の ssh-gate で作成されています。アプリを更新してください", s.prevVersion)
 	}
 	var objects int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master`).Scan(&objects); err != nil {

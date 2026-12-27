@@ -209,7 +209,7 @@ func TestValidateADBConnection(t *testing.T) {
 func newADBTestApp(t *testing.T) *App {
 	t.Helper()
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_NO_SEED", "1")
+	t.Setenv("SSH_GATE_NO_SEED", "1")
 	app := NewApp()
 	t.Cleanup(func() { app.shutdown(context.Background()) })
 	return app

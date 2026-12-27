@@ -55,7 +55,7 @@ mcp:
   listenAddress: 127.0.0.1
   port: 8787
   bearerEnabled: true
-  tokenEnv: SSH_GETE_TOKEN
+  tokenEnv: SSH_GATE_TOKEN
   allowedOrigins: []
   requestTimeout: 30
   maxOutputKB: 256
@@ -73,7 +73,7 @@ connections:
     port: 22
     user: deploy
     auth: key
-    keyPath: /etc/ssh-gete/keys/prod_ed25519
+    keyPath: /etc/ssh-gate/keys/prod_ed25519
     tags: [prod, web]
     description: 本番 Web 1号機
   - name: legacy-db
@@ -106,7 +106,7 @@ func TestLoadConfigFull(t *testing.T) {
 		t.Fatalf("an unwritten key must stay nil")
 	}
 	conn := cfg.Connections[0].toConnection()
-	if conn.Type != "SSH" || conn.AuthMethod != configAuthKey || conn.Credential != "/etc/ssh-gete/keys/prod_ed25519" ||
+	if conn.Type != "SSH" || conn.AuthMethod != configAuthKey || conn.Credential != "/etc/ssh-gate/keys/prod_ed25519" ||
 		conn.Host != "10.0.0.5" || !reflect.DeepEqual(conn.Tags, []string{"prod", "web"}) {
 		t.Fatalf("toConnection = %+v", conn)
 	}
@@ -126,7 +126,7 @@ func TestLoadConfigShippedExample(t *testing.T) {
 	if err != nil {
 		t.Skip("deploy/headless.example.yaml not present")
 	}
-	t.Setenv("CREDENTIALS_DIRECTORY", "/run/credentials/ssh-gete.service")
+	t.Setenv("CREDENTIALS_DIRECTORY", "/run/credentials/ssh-gate.service")
 	cfg := mustLoadConfig(t, string(data))
 	if len(cfg.Connections) == 0 {
 		t.Fatalf("example has no connections")
@@ -182,8 +182,8 @@ connections:
 		t.Fatalf("non-path keys must not be expanded: %q %q", *cfg.Connections[0].User, *cfg.Connections[0].Description)
 	}
 
-	msg := loadConfigErr(t, "version: 1\ndataDir: ${SSH_GETE_TEST_UNSET_VAR}/x\n")
-	if !strings.Contains(msg, "SSH_GETE_TEST_UNSET_VAR") {
+	msg := loadConfigErr(t, "version: 1\ndataDir: ${SSH_GATE_TEST_UNSET_VAR}/x\n")
+	if !strings.Contains(msg, "SSH_GATE_TEST_UNSET_VAR") {
 		t.Fatalf("unset variable not reported: %q", msg)
 	}
 }
@@ -270,15 +270,15 @@ func TestResolveWebConfig(t *testing.T) {
 
 func TestSecretsBackendEnvWins(t *testing.T) {
 	cfg := &FileConfig{Secrets: SecretsConfig{Backend: "file"}}
-	t.Setenv("SSH_GETE_KEYRING", "")
+	t.Setenv("SSH_GATE_KEYRING", "")
 	if got := secretsBackend(cfg); got != "file" {
 		t.Fatalf("backend = %q", got)
 	}
-	t.Setenv("SSH_GETE_KEYRING", "memory")
+	t.Setenv("SSH_GATE_KEYRING", "memory")
 	if got := secretsBackend(cfg); got != "memory" {
-		t.Fatalf("SSH_GETE_KEYRING must win: %q", got)
+		t.Fatalf("SSH_GATE_KEYRING must win: %q", got)
 	}
-	t.Setenv("SSH_GETE_KEYRING", "")
+	t.Setenv("SSH_GATE_KEYRING", "")
 	if got := secretsBackend(nil); got != "keychain" {
 		t.Fatalf("default backend = %q", got)
 	}
@@ -289,7 +289,7 @@ func TestSecretsBackendEnvWins(t *testing.T) {
 func newConfigTestApp(t *testing.T) *App {
 	t.Helper()
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_NO_SEED", "1")
+	t.Setenv("SSH_GATE_NO_SEED", "1")
 	app := NewApp()
 	t.Cleanup(func() { app.shutdown(context.Background()) })
 	return app
@@ -514,8 +514,8 @@ policy:
   defaultCommandTimeout: 77
 `
 	viaConfig := newConfigTestApp(t)
-	// The file's mcp.* must apply, so drop the harness's SSH_GETE_MCP_ADDR.
-	t.Setenv("SSH_GETE_MCP_ADDR", "")
+	// The file's mcp.* must apply, so drop the harness's SSH_GATE_MCP_ADDR.
+	t.Setenv("SSH_GATE_MCP_ADDR", "")
 	report, err := applyConfig(viaConfig, mustLoadConfig(t, body), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -526,7 +526,7 @@ policy:
 		t.Fatalf("report = %+v", report.Overridden)
 	}
 	viaGUI := newConfigTestApp(t)
-	t.Setenv("SSH_GETE_MCP_ADDR", "")
+	t.Setenv("SSH_GATE_MCP_ADDR", "")
 	s := viaGUI.GetMCPSettings()
 	s.Enabled, s.Port, s.AllowedOrigins, s.RequestTimeout = false, 9787, []string{"https://ok.example"}, 45
 	s.StrictHostKey, s.RequireApprovalProd, s.DefaultCommandTimeout = true, false, 77
@@ -571,23 +571,23 @@ policy:
 
 func TestApplyConfigMCPAddrEnvWins(t *testing.T) {
 	app := newConfigTestApp(t)
-	t.Setenv("SSH_GETE_MCP_ADDR", "127.0.0.1:9911")
+	t.Setenv("SSH_GATE_MCP_ADDR", "127.0.0.1:9911")
 	report, err := applyConfig(app, mustLoadConfig(t, "version: 1\nmcp:\n  enabled: false\n  port: 9787\n"), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Notes) == 0 || !strings.Contains(report.Notes[0], "SSH_GETE_MCP_ADDR") {
+	if len(report.Notes) == 0 || !strings.Contains(report.Notes[0], "SSH_GATE_MCP_ADDR") {
 		t.Fatalf("notes = %v", report.Notes)
 	}
 	if got := app.GetMCPSettings().Port; got == 9787 {
-		t.Fatalf("file port applied despite SSH_GETE_MCP_ADDR")
+		t.Fatalf("file port applied despite SSH_GATE_MCP_ADDR")
 	}
 }
 
 func TestApplyConfigThenStartupListensOnce(t *testing.T) {
 	app := newConfigTestApp(t)
-	// The file's mcp.* must apply, so drop the harness's SSH_GETE_MCP_ADDR.
-	t.Setenv("SSH_GETE_MCP_ADDR", "")
+	// The file's mcp.* must apply, so drop the harness's SSH_GATE_MCP_ADDR.
+	t.Setenv("SSH_GATE_MCP_ADDR", "")
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -620,8 +620,8 @@ func TestApplyConfigThenStartupListensOnce(t *testing.T) {
 
 func TestApplyConfigRefusesLANWithoutBearer(t *testing.T) {
 	app := newConfigTestApp(t)
-	// The file's mcp.* must apply, so drop the harness's SSH_GETE_MCP_ADDR.
-	t.Setenv("SSH_GETE_MCP_ADDR", "")
+	// The file's mcp.* must apply, so drop the harness's SSH_GATE_MCP_ADDR.
+	t.Setenv("SSH_GATE_MCP_ADDR", "")
 	_, err := applyConfig(app, mustLoadConfig(t, "version: 1\nmcp:\n  enabled: true\n  listenAddress: 0.0.0.0\n  bearerEnabled: false\n"), nil, nil)
 	if err == nil {
 		t.Fatalf("LAN listener without Bearer accepted")
@@ -738,7 +738,7 @@ func TestApplyConfigPassphraseEnv(t *testing.T) {
 
 func TestCheckConfigAppReadOnly(t *testing.T) {
 	dir := t.TempDir()
-	db := filepath.Join(dir, "ssh-gete.sqlite")
+	db := filepath.Join(dir, "ssh-gate.sqlite")
 	// Missing database: everything is a create, and no file appears.
 	app, closeFn, err := checkConfigApp(db)
 	if err != nil {
@@ -794,18 +794,18 @@ func TestConfigRefusesMemoryBackendOutsideTests(t *testing.T) {
 	if msg := loadConfigErr(t, body); !strings.Contains(msg, "テスト専用") {
 		t.Fatalf("message = %s", msg)
 	}
-	t.Setenv("SSH_GETE_KEYRING", "memory")
+	t.Setenv("SSH_GATE_KEYRING", "memory")
 	if got := secretsBackend(&FileConfig{Secrets: SecretsConfig{Backend: "file"}}); got != "file" {
-		t.Fatalf("SSH_GETE_KEYRING=memory must be ignored outside tests: %q", got)
+		t.Fatalf("SSH_GATE_KEYRING=memory must be ignored outside tests: %q", got)
 	}
 	if got := secretsBackend(nil); got != "keychain" {
 		t.Fatalf("default = %q", got)
 	}
-	t.Setenv("SSH_GETE_KEYRING", "env")
+	t.Setenv("SSH_GATE_KEYRING", "env")
 	if got := secretsBackend(nil); got != "env" {
-		t.Fatalf("SSH_GETE_KEYRING=env = %q", got)
+		t.Fatalf("SSH_GATE_KEYRING=env = %q", got)
 	}
-	t.Setenv("SSH_GETE_KEYRING", "memory")
+	t.Setenv("SSH_GATE_KEYRING", "memory")
 	if _, _, err := builtinSecretBackend(SecretsConfig{}, "memory", ""); err == nil {
 		t.Fatal("builtin memory backend accepted outside tests")
 	}

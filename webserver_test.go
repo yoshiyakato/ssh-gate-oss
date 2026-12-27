@@ -26,7 +26,7 @@ const webTestIndex = `<!doctype html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>ssh-gete</title>
+  <title>ssh-gate</title>
   <script type="module" crossorigin src="/assets/index-abc.js"></script>
 </head>
 <body><header>x</header><div id="app"></div></body>
@@ -469,7 +469,7 @@ func TestWebServerSelfSignedTLS(t *testing.T) {
 		t.Fatalf("tls login = %d", resp.StatusCode)
 	}
 	sc := resp.Header.Get("Set-Cookie")
-	if !strings.HasPrefix(sc, "__Host-ssh-gete-admin=") || !strings.Contains(sc, "Secure") {
+	if !strings.HasPrefix(sc, "__Host-ssh-gate-admin=") || !strings.Contains(sc, "Secure") {
 		t.Fatalf("tls cookie = %q", sc)
 	}
 	// Loopback without an https publicURL: no HSTS (it would cover every
@@ -638,7 +638,7 @@ func TestWebServerPublicURLBehindProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != 204 || !strings.Contains(resp.Header.Get("Set-Cookie"), "__Host-ssh-gete-admin=") {
+	if resp.StatusCode != 204 || !strings.Contains(resp.Header.Get("Set-Cookie"), "__Host-ssh-gate-admin=") {
 		t.Fatalf("proxy login = %d %q", resp.StatusCode, resp.Header.Get("Set-Cookie"))
 	}
 	if f.srv.URL() != pub+"/" {

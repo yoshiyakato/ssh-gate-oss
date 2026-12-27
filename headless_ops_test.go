@@ -34,8 +34,8 @@ func TestHeadlessBrowserOperations(t *testing.T) {
 	webPort := wireFreePort(t)
 	mcpPort := wireFreePort(t)
 	const mcpBearer = "mcp-bearer-token-for-ops-0123456789"
-	t.Setenv("SSH_GETE_MCP_ADDR", "127.0.0.1:"+strconv.Itoa(mcpPort))
-	t.Setenv("SSH_GETE_TOKEN", mcpBearer)
+	t.Setenv("SSH_GATE_MCP_ADDR", "127.0.0.1:"+strconv.Itoa(mcpPort))
+	t.Setenv("SSH_GATE_TOKEN", mcpBearer)
 
 	const adminPassword = "correct horse battery staple"
 	if err := setAdminPasswordFile(filepath.Join(dir, adminPasswordFileName), adminPassword, nil); err != nil {
@@ -79,7 +79,7 @@ func TestHeadlessBrowserOperations(t *testing.T) {
 	base := "http://127.0.0.1:" + strconv.Itoa(webPort)
 	jar, _ := cookiejar.New(nil)
 	client := withSessionKey(&http.Client{Jar: jar, Timeout: 30 * time.Second})
-	api := map[string]string{"Content-Type": "application/json", "X-SSH-Gete-CSRF": "1", "Origin": base}
+	api := map[string]string{"Content-Type": "application/json", "X-SSH-Gate-CSRF": "1", "Origin": base}
 	post := func(path, body string) (int, []byte) {
 		t.Helper()
 		req, _ := http.NewRequest("POST", base+path, strings.NewReader(body))
@@ -135,7 +135,7 @@ func TestHeadlessBrowserOperations(t *testing.T) {
 	sctx, scancel := context.WithCancel(context.Background())
 	defer scancel()
 	sreq, _ := http.NewRequestWithContext(sctx, "GET", base+"/api/events", nil)
-	sreq.Header.Set("X-SSH-Gete-CSRF", "1")
+	sreq.Header.Set("X-SSH-Gate-CSRF", "1")
 	sres, err := (&http.Client{Jar: jar, Transport: client.Transport}).Do(sreq)
 	if err != nil || sres.StatusCode != http.StatusOK {
 		t.Fatalf("events: %v %v", sres, err)

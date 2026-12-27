@@ -191,10 +191,10 @@ func TestAdminLoginSuccessAndCookieAttributes(t *testing.T) {
 			t.Fatalf("cookie must be a host-only session cookie: %s", raw)
 		}
 		if secure {
-			if c.Name != "__Host-ssh-gete-admin" || !strings.Contains(raw, "Secure") {
+			if c.Name != "__Host-ssh-gate-admin" || !strings.Contains(raw, "Secure") {
 				t.Fatalf("secure cookie: %s", raw)
 			}
-		} else if c.Name != "ssh-gete-admin-8788" || strings.Contains(raw, "Secure") {
+		} else if c.Name != "ssh-gate-admin-8788" || strings.Contains(raw, "Secure") {
 			t.Fatalf("plain cookie: %s", raw)
 		}
 		if strings.Contains(raw, f.token) {
@@ -228,7 +228,7 @@ func TestAdminLoginFailureAndUnauthenticated(t *testing.T) {
 	if w := f.protected("/"); w.Header().Get("Location") != "/login" {
 		t.Fatalf("root redirect = %q", w.Header().Get("Location"))
 	}
-	if w := f.protected("/api/x", &http.Cookie{Name: "ssh-gete-admin-8788", Value: "forged"}); w.Code != http.StatusUnauthorized {
+	if w := f.protected("/api/x", &http.Cookie{Name: "ssh-gate-admin-8788", Value: "forged"}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("forged cookie = %d", w.Code)
 	}
 	for _, e := range f.audit {

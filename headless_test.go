@@ -29,7 +29,7 @@ func TestParseCLIGUIIgnoresUnknownWithoutHeadless(t *testing.T) {
 }
 
 func TestParseCLIStrictWithHeadless(t *testing.T) {
-	t.Setenv("SSH_GETE_CONFIG", "")
+	t.Setenv("SSH_GATE_CONFIG", "")
 	opts, err := parseCLI([]string{"--headless", "--config", "/etc/c.yaml", "--listen=0.0.0.0:9443",
 		"--data-dir", "/var/lib/x", "--tls-self-signed"}, true)
 	if err != nil {
@@ -53,14 +53,14 @@ func TestParseCLIStrictWithHeadless(t *testing.T) {
 }
 
 func TestParseCLIHeadlessBuild(t *testing.T) {
-	t.Setenv("SSH_GETE_CONFIG", "/from/env.yaml")
+	t.Setenv("SSH_GATE_CONFIG", "/from/env.yaml")
 	opts, err := parseCLI(nil, false)
 	if err != nil || !opts.Headless || opts.ConfigPath != "/from/env.yaml" {
 		t.Fatalf("headless build: %+v, %v", opts, err)
 	}
 	opts, err = parseCLI([]string{"--config", "/flag.yaml"}, false)
 	if err != nil || opts.ConfigPath != "/flag.yaml" {
-		t.Fatalf("flag must win over SSH_GETE_CONFIG: %+v, %v", opts, err)
+		t.Fatalf("flag must win over SSH_GATE_CONFIG: %+v, %v", opts, err)
 	}
 	if _, err := parseCLI([]string{"-psn_0_1"}, false); err == nil {
 		t.Fatalf("headless build accepted an unknown flag")
@@ -81,18 +81,18 @@ func TestResolveDataDirPrecedence(t *testing.T) {
 	isolateEnv(t)
 	flagDir, envDir, fileDir := t.TempDir(), t.TempDir(), t.TempDir()
 	cfg := &FileConfig{DataDir: fileDir}
-	t.Setenv("SSH_GETE_CONFIG_DIR", envDir)
+	t.Setenv("SSH_GATE_CONFIG_DIR", envDir)
 	if got, _ := resolveDataDir(CLIOptions{DataDir: flagDir}, cfg); got != flagDir {
 		t.Fatalf("flag: %q", got)
 	}
-	if os.Getenv("SSH_GETE_CONFIG_DIR") != flagDir {
-		t.Fatalf("SSH_GETE_CONFIG_DIR not exported")
+	if os.Getenv("SSH_GATE_CONFIG_DIR") != flagDir {
+		t.Fatalf("SSH_GATE_CONFIG_DIR not exported")
 	}
-	t.Setenv("SSH_GETE_CONFIG_DIR", envDir)
+	t.Setenv("SSH_GATE_CONFIG_DIR", envDir)
 	if got, _ := resolveDataDir(CLIOptions{}, cfg); got != envDir {
 		t.Fatalf("env: %q", got)
 	}
-	t.Setenv("SSH_GETE_CONFIG_DIR", "")
+	t.Setenv("SSH_GATE_CONFIG_DIR", "")
 	if got, _ := resolveDataDir(CLIOptions{}, cfg); got != fileDir {
 		t.Fatalf("file: %q", got)
 	}
@@ -120,7 +120,7 @@ func TestDataDirLock(t *testing.T) {
 	if processAlive(dead) {
 		t.Skip("pid in use")
 	}
-	path := filepath.Join(dir, "ssh-gete.lock")
+	path := filepath.Join(dir, "ssh-gate.lock")
 	if err := os.WriteFile(path, []byte(strconv.Itoa(dead)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func newHeadlessHarness(t *testing.T) *headlessHarness {
 	t.Helper()
 	isolateEnv(t)
 	// Never bind the default MCP port 8787 (another app may own it).
-	t.Setenv("SSH_GETE_MCP_ADDR", freeLoopbackAddr(t))
+	t.Setenv("SSH_GATE_MCP_ADDR", freeLoopbackAddr(t))
 	h := &headlessHarness{t: t, log: &eventLog{}, sigs: make(chan os.Signal, 4), started: make(chan struct{})}
 	h.deps = headlessDeps{
 		stdout: &syncWriter{w: &h.out},
@@ -301,10 +301,10 @@ func TestRunHeadlessStartupAndShutdownOrder(t *testing.T) {
 	if _, ok := connByName(t, app, "web-1"); !ok {
 		t.Fatalf("config not applied before startup")
 	}
-	if os.Getenv("SSH_GETE_NO_SEED") != "1" {
-		t.Fatalf("SSH_GETE_NO_SEED not set")
+	if os.Getenv("SSH_GATE_NO_SEED") != "1" {
+		t.Fatalf("SSH_GATE_NO_SEED not set")
 	}
-	if fileExists(filepath.Join(os.Getenv("SSH_GETE_CONFIG_DIR"), "ssh-gete.lock")) == false {
+	if fileExists(filepath.Join(os.Getenv("SSH_GATE_CONFIG_DIR"), "ssh-gate.lock")) == false {
 		t.Fatalf("instance lock not held while running")
 	}
 
@@ -320,7 +320,7 @@ func TestRunHeadlessStartupAndShutdownOrder(t *testing.T) {
 	if err := app.store.db.Ping(); err == nil {
 		t.Fatalf("store still open after shutdown")
 	}
-	if rel, err := acquireInstanceLock(os.Getenv("SSH_GETE_CONFIG_DIR")); err != nil {
+	if rel, err := acquireInstanceLock(os.Getenv("SSH_GATE_CONFIG_DIR")); err != nil {
 		t.Fatalf("lock not released: %v", err)
 	} else {
 		rel()
@@ -411,7 +411,7 @@ func TestRunHeadlessWithoutWebKeepsCtxNil(t *testing.T) {
 
 func TestRunHeadlessSecondInstanceExit3(t *testing.T) {
 	h := newHeadlessHarness(t)
-	release, err := acquireInstanceLock(os.Getenv("SSH_GETE_CONFIG_DIR"))
+	release, err := acquireInstanceLock(os.Getenv("SSH_GATE_CONFIG_DIR"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,7 @@ func TestRunHeadlessConfigErrorsExit2(t *testing.T) {
 		"file backend unbuilt": {Headless: true, ConfigPath: writeConfig(t, "version: 1\nsecrets: {backend: env}\n")},
 	} {
 		h.errOut.Reset()
-		t.Setenv("SSH_GETE_KEYRING", "") // let the file pick the backend
+		t.Setenv("SSH_GATE_KEYRING", "") // let the file pick the backend
 		if code := runHeadlessWith(context.Background(), opts, fstest.MapFS{}, h.deps); code != exitUsage {
 			t.Fatalf("%s: exit %d, want 2; stderr:\n%s", name, code, h.errOut.String())
 		}
@@ -442,12 +442,12 @@ func TestRunHeadlessConfigErrorsExit2(t *testing.T) {
 func TestRunHeadlessApplyErrorStopsCleanly(t *testing.T) {
 	h := newHeadlessHarness(t)
 	// The file must reach the listener check (it is refused before any Listen).
-	t.Setenv("SSH_GETE_MCP_ADDR", "")
+	t.Setenv("SSH_GATE_MCP_ADDR", "")
 	cfg := writeConfig(t, "version: 1\nmcp:\n  enabled: true\n  listenAddress: 0.0.0.0\n  bearerEnabled: false\n")
 	if code := runHeadlessWith(context.Background(), CLIOptions{Headless: true, ConfigPath: cfg}, fstest.MapFS{}, h.deps); code != exitUsage {
 		t.Fatalf("exit %d", code)
 	}
-	if rel, err := acquireInstanceLock(os.Getenv("SSH_GETE_CONFIG_DIR")); err != nil {
+	if rel, err := acquireInstanceLock(os.Getenv("SSH_GATE_CONFIG_DIR")); err != nil {
 		t.Fatalf("lock left after a refused start: %v", err)
 	} else {
 		rel()
@@ -467,7 +467,7 @@ func TestRunHeadlessCheckConfig(t *testing.T) {
 	if !strings.Contains(h.out.String(), "create     connection:web-1") {
 		t.Fatalf("output:\n%s", h.out.String())
 	}
-	if fileExists(filepath.Join(os.Getenv("SSH_GETE_CONFIG_DIR"), "ssh-gete.sqlite")) {
+	if fileExists(filepath.Join(os.Getenv("SSH_GATE_CONFIG_DIR"), "ssh-gate.sqlite")) {
 		t.Fatalf("--check-config created the database")
 	}
 }
@@ -492,7 +492,7 @@ func TestRunHeadlessAdminTokenCommands(t *testing.T) {
 	if strings.Contains(h.out.String(), "sgadm_") {
 		t.Fatalf("rotate printed the token: %q", h.out.String())
 	}
-	wantPath := filepath.Join(os.Getenv("SSH_GETE_CONFIG_DIR"), "admin-token")
+	wantPath := filepath.Join(os.Getenv("SSH_GATE_CONFIG_DIR"), "admin-token")
 	if !reflect.DeepEqual(calls, []string{wantPath + " false", wantPath + " true"}) {
 		t.Fatalf("calls = %v", calls)
 	}
@@ -507,7 +507,7 @@ func TestRunHeadlessVersion(t *testing.T) {
 	if code := runHeadlessWith(context.Background(), CLIOptions{ShowVersion: true}, nil, h.deps); code != exitOK {
 		t.Fatalf("exit %d", code)
 	}
-	if !strings.HasPrefix(h.out.String(), "ssh-gete "+appVersion) {
+	if !strings.HasPrefix(h.out.String(), "ssh-gate "+appVersion) {
 		t.Fatalf("output %q", h.out.String())
 	}
 }
@@ -525,7 +525,7 @@ func TestRunHeadlessInstallsSelectedSecretStore(t *testing.T) {
 	done := h.run(context.Background(), CLIOptions{Headless: true})
 	h.sigs <- syscall.SIGTERM
 	waitCode(t, done)
-	if gotBackend != "memory" { // isolateEnv sets SSH_GETE_KEYRING=memory
+	if gotBackend != "memory" { // isolateEnv sets SSH_GATE_KEYRING=memory
 		t.Fatalf("backend = %q", gotBackend)
 	}
 	if len(installed) != 2 || installed[0] != SecretStore(store) || installed[1] != nil {

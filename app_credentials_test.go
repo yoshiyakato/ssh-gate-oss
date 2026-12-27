@@ -265,7 +265,7 @@ func TestSwitchAuthToKeyCollectsPassword(t *testing.T) {
 
 func TestStartupMigratesPlaintextPasswords(t *testing.T) {
 	isolateEnv(t)
-	t.Setenv("SSH_GETE_NO_SEED", "1")
+	t.Setenv("SSH_GATE_NO_SEED", "1")
 	store, err := openStore(defaultDatabasePath())
 	if err != nil {
 		t.Fatal(err)

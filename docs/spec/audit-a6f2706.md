@@ -155,7 +155,7 @@
 
 **内容**: 同じ DB に対して2つ目のインスタンスが起動するのを止める仕組みがありません。2つ目の NewApp() が recoverInterruptedRequests を実行し、1つ目のインスタンスで実行中の running/auto_running 行を interrupted に書き換えます。1つ目のインスタンスの finishRequest はそのあと CAS に負けます。コマンドの結果は失われ、1つ目のインスタンスのメモリ上では、その要求が永久に running のまま残ります。
 
-**再現シナリオ**: インスタンス1で `sleep 1` を承認する（status running）。実行中に、2つ目のプロセスが同じ SSH_GETE_CONFIG_DIR/DB を開く（バイナリの直接起動や `open -n` など）。コマンドはリモートで完了するが、ログには `finish request ...: request state changed` と出る。DB 上は status=interrupted、stdout は空、error_kind=canceled（「結果不明、キャンセル」）になっているが、実際には成功している。インスタンス1のメモリでは running のままなので、get_request_status はエージェントに running を返し続け、DeleteCommandRequest は「実行中」として削除を拒否する。スクラッチコピーで再現した（インスタンス1は status=running、DB は status=interrupted）。
+**再現シナリオ**: インスタンス1で `sleep 1` を承認する（status running）。実行中に、2つ目のプロセスが同じ SSH_GATE_CONFIG_DIR/DB を開く（バイナリの直接起動や `open -n` など）。コマンドはリモートで完了するが、ログには `finish request ...: request state changed` と出る。DB 上は status=interrupted、stdout は空、error_kind=canceled（「結果不明、キャンセル」）になっているが、実際には成功している。インスタンス1のメモリでは running のままなので、get_request_status はエージェントに running を返し続け、DeleteCommandRequest は「実行中」として削除を拒否する。スクラッチコピーで再現した（インスタンス1は status=running、DB は status=interrupted）。
 
 **修正案**: 起動時に DB の単一インスタンスロック（flock / ロックファイル、または Wails の SingleInstanceLock）を取り、ロックを持っている間だけ回収を実行する。または、running 行に所有者/起動 ID を記録し、所有者がもういない行だけを回収する。finishRequest が CAS に負けたら、running を残さず DB からメモリを読み直す。
 
@@ -294,7 +294,7 @@ a6f2706 のコピー上のスクラッチテストで再現した（要求の Co
 
 **内容**: openStore は、DB ファイルが存在するかどうかだけで `fresh` を決め、SQLite が開く前に空の 0600 ファイルを作ります。初回起動が migrate のコミット前に失敗するか強制終了されると、0バイトのファイルが残ります。次回の起動では fresh=false、prevVersion=0 になります。migrateLegacyData は取り込みをスキップします（importData = store.fresh）が、connections.json と mcp-settings.json は *.migrated にリネームします。旧版の接続、パスワード、MCP トークンがすべて、何の知らせもなくアプリから消えます。
 
-**再現シナリオ**: JSON だけの旧版から更新する。v1 の初回起動で `os.OpenFile(path, O_CREATE, 0600)` が走り、移行トランザクションがコミットされる前に落ちる（クラッシュ、強制終了、migrate のエラー、ディスクフル）。0バイトの ssh-gete.sqlite が残る。次回の起動ではファイルが存在するので fresh=false になり、user_version は 0 と読まれる。migrateLegacyData は importData=false にして、旧 JSON を *.migrated にリネームする。a6f2706 のスクラッチコピーで再現した（`<scratchpad>/st2/zz_audit_test.go`）。空の DB ファイルと、パスワード接続を1件含む connections.json を事前に用意し、openStore + migrateLegacyData を呼ぶ。結果は fresh=false prev=0 conns=0 jsonExists=false migratedExists=true。接続は取り込まれず、リネームされたファイルだけが残った。
+**再現シナリオ**: JSON だけの旧版から更新する。v1 の初回起動で `os.OpenFile(path, O_CREATE, 0600)` が走り、移行トランザクションがコミットされる前に落ちる（クラッシュ、強制終了、migrate のエラー、ディスクフル）。0バイトの ssh-gate.sqlite が残る。次回の起動ではファイルが存在するので fresh=false になり、user_version は 0 と読まれる。migrateLegacyData は importData=false にして、旧 JSON を *.migrated にリネームする。a6f2706 のスクラッチコピーで再現した（`<scratchpad>/st2/zz_audit_test.go`）。空の DB ファイルと、パスワード接続を1件含む connections.json を事前に用意し、openStore + migrateLegacyData を呼ぶ。結果は fresh=false prev=0 conns=0 jsonExists=false migratedExists=true。接続は取り込まれず、リネームされたファイルだけが残った。
 
 **修正案**: 新規かどうかをファイルの有無ではなく DB の中身で決める（user_version==0 で、CREATE の前に connections にも sqlite_master にも行がない）。または、仕様 §5.5 が示すとおり、旧データの取り込みを schema_meta のフラグ（例: legacy_migrated）として記録する。JSON のリネームは取り込みが成功した後だけにする。
 
@@ -310,7 +310,7 @@ a6f2706 のコピー上のスクラッチテストで再現した（要求の Co
 
 **内容**: 第三者の action である softprops/action-gh-release は、コミット SHA ではなく可変タグ @v2 で固定されています。しかも contents:write の GITHUB_TOKEN 付きで動き、リリースのバイナリを受け取ります。ほかの action もすべてタグで固定されているだけです。
 
-**再現シナリオ**: 上流の v2 タグが動かされると（メンテナの侵害や、tj-actions の事件のような付け替え）、次の `git push --tags v*` で攻撃者のコードが release ジョブの中で動く。そのコードは contents:write のトークンとダウンロード済みの dist/*.zip を持っているので、公開される ssh-gete のバイナリをトロイの木馬入りに差し替えたり、リポジトリにコミットやタグを push したりできる。ワークフローには SHA 固定もチェックサムも署名もなく、これを検知できない。
+**再現シナリオ**: 上流の v2 タグが動かされると（メンテナの侵害や、tj-actions の事件のような付け替え）、次の `git push --tags v*` で攻撃者のコードが release ジョブの中で動く。そのコードは contents:write のトークンとダウンロード済みの dist/*.zip を持っているので、公開される ssh-gate のバイナリをトロイの木馬入りに差し替えたり、リポジトリにコミットやタグを push したりできる。ワークフローには SHA 固定もチェックサムも署名もなく、これを検知できない。
 
 **修正案**: すべての `uses:` を完全なコミット SHA に固定し（`# v2.x.y` のコメント付き）、Dependabot（github-actions エコシステム）で更新する。release ジョブだけに `permissions: contents: write` を付け、ワークフローの既定は read にする。
 
@@ -416,7 +416,7 @@ a6f2706 のコピー上のスクラッチテストで再現した（要求の Co
 
 **内容**: VACUUM INTO で作る移行前のバックアップは既定の権限（0644）で書かれ、os.Chmod(0600) はその後でしか走りません。バックアップには平文の認証情報と MCP トークンが入っていて、chmod までの間は他のユーザーから読めます。
 
-**再現シナリオ**: 確認済み。元の DB が 0600 でも、VACUUM INTO の直後のファイルモードは -rw-r--r-- になる。MkdirAll(0700) は、すでにあるディレクトリの権限を締めない。設定ディレクトリが誰でも読める状態（例: SSH_GETE_CONFIG_DIR に 0755 のディレクトリを指定）なら、別のローカルユーザーが作成から chmod までの間に ssh-gete.sqlite.bak-v1 を open() できる。開いたファイル記述子は chmod の後も有効なので、すべてのパスワードとトークンを読める。chmod が失敗してもエラーは無視され、ファイルは 0644 のまま残る。
+**再現シナリオ**: 確認済み。元の DB が 0600 でも、VACUUM INTO の直後のファイルモードは -rw-r--r-- になる。MkdirAll(0700) は、すでにあるディレクトリの権限を締めない。設定ディレクトリが誰でも読める状態（例: SSH_GATE_CONFIG_DIR に 0755 のディレクトリを指定）なら、別のローカルユーザーが作成から chmod までの間に ssh-gate.sqlite.bak-v1 を open() できる。開いたファイル記述子は chmod の後も有効なので、すべてのパスワードとトークンを読める。chmod が失敗してもエラーは無視され、ファイルは 0644 のまま残る。
 
 **修正案**: VACUUM INTO の前後で umask を 077 にする。または、O_EXCL で作った 0600 のファイル（または 0700 のディレクトリ内の一時ファイル）に VACUUM INTO してからリネームする。すでにある設定ディレクトリも 0700 に chmod する。
 
@@ -430,7 +430,7 @@ a6f2706 のコピー上のスクラッチテストで再現した（要求の Co
 
 #### #14 [minor/secrets-leak] app.go:1087 【P3】
 
-**内容**: maskToken は、8文字より長いトークンの先頭4文字と末尾4文字を表示します。ユーザーが TokenInput に入れた短いトークンや、SSH_GETE_TOKEN で設定したトークンでは、表示だけで Bearer トークンのほぼ全体が分かってしまいます。sanitizeMCPSettings はこの表示を TokenPreview に入れ、GetInitialData と GetMCPSettings のたびにフロントエンドへ送ります。
+**内容**: maskToken は、8文字より長いトークンの先頭4文字と末尾4文字を表示します。ユーザーが TokenInput に入れた短いトークンや、SSH_GATE_TOKEN で設定したトークンでは、表示だけで Bearer トークンのほぼ全体が分かってしまいます。sanitizeMCPSettings はこの表示を TokenPreview に入れ、GetInitialData と GetMCPSettings のたびにフロントエンドへ送ります。
 
 **再現シナリオ**: ユーザーが TokenInput に9文字のトークン 'hunter2pw' を入れて保存する。設定画面の「保存済みトークン」欄には 'hunt************************r2pw' と表示される。9文字中8文字が見えていて、隠れているのは真ん中の 'e' だけ。設定画面のスクリーンショットを見た人や、フロントエンドの state にアクセスできる人は、多くても数十回試せばトークンを割り出せる。その後、認証済みのエージェントとして execute_command や /audit/events を呼べる。Bearer 認証は承認省略を有効にする条件でもあるので、Low/Medium のコマンドを承認なしで実行するのにも使える。10〜15文字のトークンでも、長さの半分以上が見える。GenerateMCPToken が作るトークン（16進64文字）は実質的な影響を受けない。
 
@@ -462,9 +462,9 @@ a6f2706 のコピー上のスクラッチテストで再現した（要求の Co
 
 #### #23 [minor/windows-unix] app.go:845
 
-**内容**: appConfigDir() は、UserConfigDir と UserHomeDir の両方が失敗すると `filepath.Join(os.TempDir(), "ssh-gete")` にフォールバックします。Linux ではこれは共有の、誰でも書き込める /tmp の中です。openStore（storage.go:47-58）は、そこにすでにあるディレクトリと DB ファイルをそのまま使います。他のユーザーが所有する既存のディレクトリに対しても MkdirAll(0o700) は成功し、ファイルがすでにあれば 0o600 での作成はスキップされます。ファイルやディレクトリの所有者は誰も確認しません。
+**内容**: appConfigDir() は、UserConfigDir と UserHomeDir の両方が失敗すると `filepath.Join(os.TempDir(), "ssh-gate")` にフォールバックします。Linux ではこれは共有の、誰でも書き込める /tmp の中です。openStore（storage.go:47-58）は、そこにすでにあるディレクトリと DB ファイルをそのまま使います。他のユーザーが所有する既存のディレクトリに対しても MkdirAll(0o700) は成功し、ファイルがすでにあれば 0o600 での作成はスキップされます。ファイルやディレクトリの所有者は誰も確認しません。
 
-**再現シナリオ**: Linux で、HOME と XDG_CONFIG_HOME が設定されていない状態でアプリを起動する（例: systemd ユニットや `env -i`）。その前に、別のローカルユーザーが /tmp/ssh-gete/ssh-gete.sqlite（その人の所有、モード 0666）を作っておく。中には、その人が知っているトークンを入れた mcp_settings の行と、approval_bypass=1 の agent_policies の行を入れておく。fresh=false なので、アプリはその DB を自分の設定として開く。攻撃者は既知の Bearer トークンで 127.0.0.1:8787 に execute_command を送り、被害者が登録した SSH ホストで承認なしにコマンドを実行できる。被害者が後から登録するパスワードや鍵パスも、攻撃者が読めるファイルに書き込まれる。被害者が自分でファイルを作った場合でも、ディレクトリを所有する攻撃者は DB とその -wal/-shm ファイルを差し替えたり削除したりできる（macOS の TempDir は /var/folders 下のユーザーごとの場所なので影響を受けない。Windows の TempDir もユーザーごと）。
+**再現シナリオ**: Linux で、HOME と XDG_CONFIG_HOME が設定されていない状態でアプリを起動する（例: systemd ユニットや `env -i`）。その前に、別のローカルユーザーが /tmp/ssh-gate/ssh-gate.sqlite（その人の所有、モード 0666）を作っておく。中には、その人が知っているトークンを入れた mcp_settings の行と、approval_bypass=1 の agent_policies の行を入れておく。fresh=false なので、アプリはその DB を自分の設定として開く。攻撃者は既知の Bearer トークンで 127.0.0.1:8787 に execute_command を送り、被害者が登録した SSH ホストで承認なしにコマンドを実行できる。被害者が後から登録するパスワードや鍵パスも、攻撃者が読めるファイルに書き込まれる。被害者が自分でファイルを作った場合でも、ディレクトリを所有する攻撃者は DB とその -wal/-shm ファイルを差し替えたり削除したりできる（macOS の TempDir は /var/folders 下のユーザーごとの場所なので影響を受けない。Windows の TempDir もユーザーごと）。
 
 **修正案**: TempDir をフォールバックに使わない。エラーを返して起動を拒否する。どうしてもフォールバックを残すなら、os.MkdirTemp などで新しいディレクトリを作り、ディレクトリと DB ファイルの両方を Lstat して、所有者が現在の uid で、モードが 0700/0600 であることを確かめる。そうでなければ起動を拒否する。
 
@@ -528,7 +528,7 @@ a6f2706 のコピー上のスクラッチテストで再現した（要求の Co
 
 **内容**: Windows では、平文の SSH パスワード、鍵のパスフレーズ、MCP トークンが入った SQLite DB を所有者だけに限る保護が、何もしていません。restrictDBFilePermissions とバックアップでの `os.OpenFile(...,0o600)`、`os.Chmod(p,0o600)`、`os.MkdirAll(dir,0o700)` は、Windows では読み取り専用の属性を切り替えるだけで ACL を設定しません。ファイルは親ディレクトリから継承した DACL をそのまま持ちます。
 
-**再現シナリオ**: Windows で、ユーザーが SSH_GETE_CONFIG_DIR=C:\ssh-gete を設定する（appConfigDir はそのまま受け入れる）。例えば、ポータブル版とサービスアカウントで設定を共有するため。C:\ssh-gete は C:\ の下に作られ、その既定の継承 ACL はサブフォルダとファイルについて Authenticated Users に変更権限を与える。そのため ssh-gete.sqlite、-wal/-shm、*.bak-vN は、ローカルのすべてのユーザーが読み書きできる。他のローカルアカウントは、保存された SSH パスワードと MCP の Bearer トークンを読んだり、agent_policies を書き換えて approval_bypass=1 にしたりできる。コードのコメント（'owner-only permissions'）はこれを防いでいると書いているが、この OS では何も起きていない。リネームされた旧 JSON の *.migrated ファイル（app.go:914）も同じ。
+**再現シナリオ**: Windows で、ユーザーが SSH_GATE_CONFIG_DIR=C:\ssh-gate を設定する（appConfigDir はそのまま受け入れる）。例えば、ポータブル版とサービスアカウントで設定を共有するため。C:\ssh-gate は C:\ の下に作られ、その既定の継承 ACL はサブフォルダとファイルについて Authenticated Users に変更権限を与える。そのため ssh-gate.sqlite、-wal/-shm、*.bak-vN は、ローカルのすべてのユーザーが読み書きできる。他のローカルアカウントは、保存された SSH パスワードと MCP の Bearer トークンを読んだり、agent_policies を書き換えて approval_bypass=1 にしたりできる。コードのコメント（'owner-only permissions'）はこれを防いでいると書いているが、この OS では何も起きていない。リネームされた旧 JSON の *.migrated ファイル（app.go:914）も同じ。
 
 **修正案**: Windows では、設定ディレクトリと DB ファイルに明示的な保護 DACL（所有者 + SYSTEM のみ）を設定する（例: golang.org/x/sys/windows の SetNamedSecurityInfo と PROTECTED_DACL_SECURITY_INFORMATION）。または、設定ディレクトリの DACL が他のプリンシパルにアクセスを与えている場合は、起動を拒否するか警告する。
 
@@ -536,7 +536,7 @@ a6f2706 のコピー上のスクラッチテストで再現した（要求の Co
 
 **内容**: Windows の agent パイプの判定は、大文字小文字を区別した `\\.\pipe\` で始まる SSH_AUTH_SOCK しか受け付けません。別の有効な Win32 の書き方（`//./pipe/x`、`\\.\PIPE\x`、`\\?\pipe\x`）のパイプパスは、黙って既定の openssh-ssh-agent パイプに置き換えられ、別の agent が使われます。
 
-**再現シナリオ**: ユーザーが既定以外の agent ブリッジ（例: \\.\pipe\my-agent で動く KeePass/gpg/1Password 型の agent）を使っていて、バックスラッシュが崩れる Git Bash から SSH_AUTH_SOCK=//./pipe/my-agent を export する。CreateFile/winio.DialPipe はこのパスを受け付けるが、dialSSHAgent はそれを無視して \\.\pipe\openssh-ssh-agent にダイヤルする。そのサービスが止まっていれば（既定の状態）、agent の認証は、誤解を招く 'read ssh key' やパスフレーズのエラーで黙って失敗する。動いていて別の鍵が読み込まれていれば、ssh-gete はユーザーが設定したものとは違う ID の組を提示する（鍵ファイルがないときは PublicKeysCallback(agentClient.Signers) ですべて）。その結果、意図しない鍵で認証されたり、MaxAuthTries を使い切ったりすることがある。
+**再現シナリオ**: ユーザーが既定以外の agent ブリッジ（例: \\.\pipe\my-agent で動く KeePass/gpg/1Password 型の agent）を使っていて、バックスラッシュが崩れる Git Bash から SSH_AUTH_SOCK=//./pipe/my-agent を export する。CreateFile/winio.DialPipe はこのパスを受け付けるが、dialSSHAgent はそれを無視して \\.\pipe\openssh-ssh-agent にダイヤルする。そのサービスが止まっていれば（既定の状態）、agent の認証は、誤解を招く 'read ssh key' やパスフレーズのエラーで黙って失敗する。動いていて別の鍵が読み込まれていれば、ssh-gate はユーザーが設定したものとは違う ID の組を提示する（鍵ファイルがないときは PublicKeysCallback(agentClient.Signers) ですべて）。その結果、意図しない鍵で認証されたり、MaxAuthTries を使い切ったりすることがある。
 
 **修正案**: 判定の前に値を正規化する（'/' を '\\' に置き換え、大文字小文字を区別せずに比べ、`\\.\pipe\` と `\\?\pipe\` の両方を受け付ける）。既定のパイプにフォールバックするのは本当に Unix 形式の値のときだけにし、環境変数の値を無視したときはログに出す。
 
@@ -592,7 +592,7 @@ a6f2706 のコピー上のスクラッチテストで再現した（要求の Co
 
 **内容**: コマンドがタイムアウトなど終了コード以外のエラーになると、finishRequest は cappedBuffer の切り詰めの印の後に execErr の文字列を Stderr に付けます。requestView（mcp_server.go:384）は stderr_truncated を HasSuffix で計算するので、stderr が切り詰められていても false を報告します。タイムアウトのテストは executeSSH が直接返す Stdout しか見ておらず、保存された要求や requestView は見ていません。
 
-**再現シナリオ**: 承認省略の、または承認済みのコマンドが MaxOutputKB を超えて stderr に書き、そのあとタイムアウトを超える。保存される Stderr は `<capped>\n[ssh-gete: output truncated]\ncontext deadline exceeded` になる。get_request_status は stderr_truncated=false、timed_out=true を返し、エージェントは途中までの stderr を完全なものとして扱う。それとは別に、リモートの出力がたまたまこの印の文字列で終わっていると、truncated のフラグが誤って true になる。
+**再現シナリオ**: 承認省略の、または承認済みのコマンドが MaxOutputKB を超えて stderr に書き、そのあとタイムアウトを超える。保存される Stderr は `<capped>\n[ssh-gate: output truncated]\ncontext deadline exceeded` になる。get_request_status は stderr_truncated=false、timed_out=true を返し、エージェントは途中までの stderr を完全なものとして扱う。それとは別に、リモートの出力がたまたまこの印の文字列で終わっていると、truncated のフラグが誤って true になる。
 
 **修正案**: truncated のフラグを、末尾から推測せずに commandResult/CommandRequest のフィールドとして持つ。またはエラーを印の前に付ける。stderr を大量に出したうえでタイムアウトさせ、finishRequest と requestView を通してテストする。
 

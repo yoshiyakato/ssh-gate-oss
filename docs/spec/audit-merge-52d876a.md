@@ -52,7 +52,7 @@
 
 **修正案（どちらか）:**
 1. `shutdown` の先頭にある `appCancel` / `cancelExecs` を外し、処理を `drainMCPCommands` に任せる。`drainMCPCommands` は `execsClosed` と `mcpRuntime.close` で受付を閉じ、猶予まで待ち、`errShuttingDown` でキャンセルして、もう一度待つ。その後に `appCancel` を呼ぶ。`execsClosed` が立った後は `beginExec` が新しい実行を受け付けないので、新規受付は止まったままになる。
-2. 即キャンセルが意図した設計なら、ssh-gete は意図して即時キャンセルすることを `design-v1.md` §5.0 に書き、仕様をそれに合わせる。
+2. 即キャンセルが意図した設計なら、ssh-gate は意図して即時キャンセルすることを `design-v1.md` §5.0 に書き、仕様をそれに合わせる。
 
 ---
 

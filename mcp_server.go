@@ -25,7 +25,7 @@ const (
 	// get_command_history limit (also used by Store.loadCommandHistory).
 	defaultHistoryLimit   = 20
 	maxHistoryLimit       = 500
-	outputTruncatedMarker = "[ssh-gete: output truncated]"
+	outputTruncatedMarker = "[ssh-gate: output truncated]"
 )
 
 // requestStates are the state codes agents may filter on (§5.3).
@@ -279,7 +279,7 @@ func (a *App) dispatchMCP(ctx context.Context, caller mcpCaller, req rpcRequest)
 				"name":    appName,
 				"version": appVersion,
 			},
-			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など）で選べ、期限切れ（state=expired）の要求は resubmit_request で同じ内容のまま出し直せます。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。人が「AI セッション」→「設定」で有効にしたときだけ使えます。list_hosts の ai_session_available で確認できます）を使います。接続先に作業フォルダ・PATH・環境変数が登録されていれば（list_hosts の cwd / path_prepend / env_names）自動で適用されるので、毎回 cd や export PATH=... を前に付ける必要はありません。トークンを作り直した直後も、前のトークンは設定の猶予（既定10分）の間だけ使えます。401 になったときは応答の error.data.reason（missing_token / malformed_header / token_mismatch / token_rotated / token_revoked）と port を人に伝え、設定画面の「Claude Code に登録するコマンド」で登録し直してもらってください。ファイルの受け渡しは base64 をコマンドに貼り込まず、put_file / get_file（SFTP。必ず人間の承認を通ります）を使ってください。出力に秘密が出るコマンドは execute_command の redact で伏せられます。",
+			"instructions": "ssh-gate は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など）で選べ、期限切れ（state=expired）の要求は resubmit_request で同じ内容のまま出し直せます。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。人が「AI セッション」→「設定」で有効にしたときだけ使えます。list_hosts の ai_session_available で確認できます）を使います。接続先に作業フォルダ・PATH・環境変数が登録されていれば（list_hosts の cwd / path_prepend / env_names）自動で適用されるので、毎回 cd や export PATH=... を前に付ける必要はありません。トークンを作り直した直後も、前のトークンは設定の猶予（既定10分）の間だけ使えます。401 になったときは応答の error.data.reason（missing_token / malformed_header / token_mismatch / token_rotated / token_revoked）と port を人に伝え、設定画面の「Claude Code に登録するコマンド」で登録し直してもらってください。ファイルの受け渡しは base64 をコマンドに貼り込まず、put_file / get_file（SFTP。必ず人間の承認を通ります）を使ってください。出力に秘密が出るコマンドは execute_command の redact で伏せられます。",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -703,7 +703,7 @@ func (a *App) runBypassedCommand(ctx context.Context, conn Connection, args exec
 	unlockKey()
 
 	// While the agent waits synchronously, an HTTP disconnect cancels the run.
-	// The listener being stopped or restarted by ssh-gete also ends ctx (via
+	// The listener being stopped or restarted by ssh-gate also ends ctx (via
 	// http.Server.Close), but is not a disconnect: the run is detached and
 	// left to shutdown / drainMCPCommands.
 	listenerStop := listenerStopping(ctx)
@@ -1039,7 +1039,7 @@ func executeView(req CommandRequest) map[string]any {
 	case !requestIsFinal(req.Status):
 		out["next_action"] = "call get_request_status with this request_id and wait_seconds=30-45; repeat until finished is true"
 	case req.ErrorKind == "hostkey_unknown":
-		out["next_action"] = "the host key is not trusted yet; ask the human to connect once from the ssh-gete GUI and verify the fingerprint"
+		out["next_action"] = "the host key is not trusted yet; ask the human to connect once from the ssh-gate GUI and verify the fingerprint"
 	}
 	return out
 }
@@ -1332,7 +1332,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":        "list_hosts",
 			"title":       "接続先一覧",
-			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。type=adb の接続先（ゲート PC に USB でつないだ Android 端末）は execute_command（adb shell）と adb_* ツールで操作できます（put_file / get_file・cwd・path_prepend・env_names・AI セッションは ssh のみ）。cwd・path_prepend・env_names は接続先に登録された作業フォルダと環境で、execute_command と AI セッションには自動で適用されるため、毎回 cd や export PATH=... を前に付ける必要はありません。ai_session_available が true なら、cd や環境変数を保ったまま複数行を送る AI セッション（open_session）を使えます。",
+			"description": "ssh-gate に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。type=adb の接続先（ゲート PC に USB でつないだ Android 端末）は execute_command（adb shell）と adb_* ツールで操作できます（put_file / get_file・cwd・path_prepend・env_names・AI セッションは ssh のみ）。cwd・path_prepend・env_names は接続先に登録された作業フォルダと環境で、execute_command と AI セッションには自動で適用されるため、毎回 cd や export PATH=... を前に付ける必要はありません。ai_session_available が true なら、cd や環境変数を保ったまま複数行を送る AI セッション（open_session）を使えます。",
 			"annotations": map[string]any{"title": "接続先一覧", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",

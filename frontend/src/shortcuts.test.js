@@ -252,7 +252,7 @@ test('brackets follow the printed key, so a JIS keyboard is not inverted', () =>
 // Review finding 7: in the headless Web UI the browser keeps Cmd+T / Cmd+W /
 // Ctrl+Shift+T / Ctrl+Shift+W, so the terminal shortcuts move to Alt+Shift.
 test('shortcutPlatformFor picks browser chords when the headless shim is loaded', () => {
-  expect(shortcutPlatformFor({ __sshGeteHeadless: {}, navigator: { platform: 'MacIntel' } })).toBe('browser');
+  expect(shortcutPlatformFor({ __sshGateHeadless: {}, navigator: { platform: 'MacIntel' } })).toBe('browser');
   expect(shortcutPlatformFor({ navigator: { platform: 'MacIntel' } })).toBe('mac');
   expect(shortcutPlatformFor({ navigator: { platform: 'Win32' } })).toBe('other');
   expect(shortcutPlatformFor(undefined)).toBe('other');

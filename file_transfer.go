@@ -573,7 +573,7 @@ func (a *App) executeTransfer(parent context.Context, conn Connection, req Comma
 	}
 	t := *req.Transfer
 	if t.Direction == transferPut && req.TransferContent == nil {
-		return commandResult{Stderr: "the file content is no longer held (ssh-gete was restarted); call put_file again"},
+		return commandResult{Stderr: "the file content is no longer held (ssh-gate was restarted); call put_file again"},
 			&transferError{kind: "content_unavailable", detail: "put_file content unavailable"}
 	}
 	credCtx, credCancel := context.WithTimeout(parent, credTimeout)

@@ -1,7 +1,7 @@
-# ssh-gete headless の設定ファイルの例（phase6-headless.md §1.3、docs/headless.md）
+# ssh-gate headless の設定ファイルの例（phase6-headless.md §1.3、docs/headless.md）
 #
-#   ssh-gete --headless --config /etc/ssh-gete/config.yaml --check-config   # 検証と反映の予定を表示
-#   ssh-gete --headless --config /etc/ssh-gete/config.yaml
+#   ssh-gate --headless --config /etc/ssh-gate/config.yaml --check-config   # 検証と反映の予定を表示
+#   ssh-gate --headless --config /etc/ssh-gate/config.yaml
 #
 # - 知らないキーは誤りになり、起動を拒否します。平文のパスワードを書くキーはありません。
 #   パスワードは passwordEnv（環境変数）か passwordFile（0600 のファイル）で渡します。
@@ -10,8 +10,8 @@
 
 version: 1
 
-# 省略時は --data-dir / SSH_GETE_CONFIG_DIR / 既定の場所
-dataDir: /var/lib/ssh-gete
+# 省略時は --data-dir / SSH_GATE_CONFIG_DIR / 既定の場所
+dataDir: /var/lib/ssh-gate
 
 # seed（既定）: 起動時の初期値。以後は Web 画面での変更を優先する
 #               （設定ファイルの項目が変わったときだけ、書かれたキーを上書きする）
@@ -26,12 +26,12 @@ web:
   tls:
     mode: off                     # off | files | self-signed
     # mode: files のとき
-    # cert: /etc/ssh-gete/tls.crt
-    # key: /etc/ssh-gete/tls.key
-  # 省略時は <dataDir>/admin-token。中身を見るには ssh-gete --print-admin-token
+    # cert: /etc/ssh-gate/tls.crt
+    # key: /etc/ssh-gate/tls.key
+  # 省略時は <dataDir>/admin-token。中身を見るには ssh-gate --print-admin-token
   adminTokenFile: ""
   # 管理パスワード（任意、argon2id のハッシュ）。省略時は <dataDir>/admin-password。
-  # 設定は ssh-gete --set-admin-password
+  # 設定は ssh-gate --set-admin-password
   adminPasswordFile: ""
   session:
     idleMinutes: 30               # 5〜720
@@ -40,10 +40,10 @@ web:
 
 mcp:                              # 省略したキーは DB の値を使う
   enabled: true
-  listenAddress: 127.0.0.1        # 環境変数 SSH_GETE_MCP_ADDR があればそちらが優先
+  listenAddress: 127.0.0.1        # 環境変数 SSH_GATE_MCP_ADDR があればそちらが優先
   port: 8787
   bearerEnabled: true
-  tokenEnv: SSH_GETE_TOKEN        # Bearer トークンを読む環境変数名（値は書けない）
+  tokenEnv: SSH_GATE_TOKEN        # Bearer トークンを読む環境変数名（値は書けない）
   allowedOrigins: []
   requestTimeout: 30
   maxOutputKB: 256
@@ -70,7 +70,7 @@ secrets:
   # file:     <dataDir>/secrets.json（0600、暗号化なし）。キーチェーンの無い Linux サーバー向け
   # env:      passwordEnv / passphraseEnv で対応づけた環境変数だけを読む。Web からは保存できない
   # （memory はテスト専用。ここに書くと起動を拒否する）
-  # 環境変数 SSH_GETE_KEYRING（keychain | file | env）があればそちらが優先。
+  # 環境変数 SSH_GATE_KEYRING（keychain | file | env）があればそちらが優先。
   backend: keychain
   # backend: file のときだけ。省略時は <dataDir>/secrets.json、相対パスは dataDir から
   # file: secrets.json
@@ -82,7 +82,7 @@ connections:
     port: 22
     user: deploy
     auth: key                     # key（鍵ファイル。読めなければ ssh-agent）| password
-    keyPath: /etc/ssh-gete/keys/prod_ed25519
+    keyPath: /etc/ssh-gate/keys/prod_ed25519
     passphraseEnv: ""             # 鍵のパスフレーズを読む環境変数
     tags: [prod, web]
     description: 本番 Web 1号機

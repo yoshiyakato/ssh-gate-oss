@@ -13,13 +13,13 @@ import (
 )
 
 // acquireInstanceLock is the single-instance lock of §1.1 on Unix: an
-// exclusive, non-blocking flock on <dir>/ssh-gete.lock, held for the life of
+// exclusive, non-blocking flock on <dir>/ssh-gate.lock, held for the life of
 // the process. The kernel drops it when the process exits or crashes, so a
 // stale lock (or a reused PID) can never block the next start. The file
 // keeps the owner's PID for people reading it; it is not removed on release
 // (removing a flock file races with a process that just opened it).
 func acquireInstanceLock(dir string) (func(), error) {
-	path := filepath.Join(dir, "ssh-gete.lock")
+	path := filepath.Join(dir, "ssh-gate.lock")
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err

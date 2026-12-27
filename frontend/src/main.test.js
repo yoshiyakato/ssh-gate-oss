@@ -392,7 +392,7 @@ describe('main.js integration', () => {
     const code = usage.querySelector('pre code').textContent;
     expect(code).toContain('<issued token>');
     expect(code).not.toMatch(/[\u3040-\u30ff\u4e00-\u9fff]/);
-    expect(JSON.parse(code).mcpServers['ssh-gete'].url).toBe('http://127.0.0.1:8790/mcp');
+    expect(JSON.parse(code).mcpServers['ssh-gate'].url).toBe('http://127.0.0.1:8790/mcp');
     expect(document.querySelector('#mcp-usage-note').textContent).toContain('shared Bearer token');
     await click('[data-lang="ja"]');
   });
@@ -405,7 +405,7 @@ describe('main.js integration', () => {
       mcp: {
         status: '起動中', port: 8797, mcpPath: '/mcp', bearerEnabled: true, enabled: true,
         localURL: 'http://127.0.0.1:8797/mcp', lanURL: 'http://192.0.2.10:8797/mcp', lanReachable: true,
-        hostOS: 'linux', cliPath: '/opt/ssh gete/ssh-gete', dataDir: '/var/lib/ssh-gete', headless: true,
+        hostOS: 'linux', cliPath: '/opt/ssh gate/ssh-gate', dataDir: '/var/lib/ssh-gate', headless: true,
         tokenGraceMinutes: 10, prevTokenUntil: '2026-12-27T10:00:00Z',
       },
       sessionsSeq: 61,
@@ -415,12 +415,12 @@ describe('main.js integration', () => {
     confirm.mockRestore();
     await click('[data-nav="settings"]');
     const add = document.querySelector('#mcp-add-command pre code').textContent;
-    expect(add).toBe('claude mcp add --transport http ssh-gete http://192.0.2.10:8797/mcp --header "Authorization: Bearer <発行したトークン>"');
+    expect(add).toBe('claude mcp add --transport http ssh-gate http://192.0.2.10:8797/mcp --header "Authorization: Bearer <発行したトークン>"');
     const shared = document.querySelector('[data-token-kind="shared"]');
     const rows = [...shared.querySelectorAll('[data-os]')].map((row) => row.dataset.os);
     expect(rows).toEqual(['linux', 'darwin', 'windows']);
-    expect(shared.querySelector('[data-os="linux"] code').textContent).toBe("'/opt/ssh gete/ssh-gete' --data-dir /var/lib/ssh-gete --print-mcp-token");
-    expect(shared.querySelector('[data-os="windows"] code').textContent).toBe("& 'ssh-gete.exe' --print-mcp-token | Write-Output");
+    expect(shared.querySelector('[data-os="linux"] code').textContent).toBe("'/opt/ssh gate/ssh-gate' --data-dir /var/lib/ssh-gate --print-mcp-token");
+    expect(shared.querySelector('[data-os="windows"] code').textContent).toBe("& 'ssh-gate.exe' --print-mcp-token | Write-Output");
     // The headless build also offers the admin token.
     expect(document.querySelector('[data-token-kind="admin"] [data-os="linux"] code').textContent).toContain('--print-admin-token');
     expect(document.querySelector('#mcp-form [name="tokenGraceMinutes"]').value).toBe('10');
@@ -479,9 +479,9 @@ describe('main.js integration', () => {
     handlers['approval:pending']({ requestId: 'REQ-N2', title: '件名 REQ-N2', browserNotify: false });
     await flush();
     expect(getInitialDataCalls()).toBe(before + 1);
-    expect(document.title).toBe('(2) ssh-gete');
+    expect(document.title).toBe('(2) ssh-gate');
     backend.data = { ...backend.data, requests: [], sessionsSeq: 81 };
     await poll();
-    expect(document.title).toBe('ssh-gete');
+    expect(document.title).toBe('ssh-gate');
   });
 });

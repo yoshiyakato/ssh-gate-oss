@@ -15,7 +15,7 @@ import (
 
 func newTestStore(t *testing.T) *Store {
 	t.Helper()
-	store, err := openStore(filepath.Join(t.TempDir(), "ssh-gete.sqlite"))
+	store, err := openStore(filepath.Join(t.TempDir(), "ssh-gate.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func tableExists(t *testing.T, path string, table string) bool {
 // agent_tokens, no serial/bypass-scope columns, one never-expiring grant.
 func makeV2Database(t *testing.T, legacyUpdated string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "ssh-gete.sqlite")
+	path := filepath.Join(t.TempDir(), "ssh-gate.sqlite")
 	store, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestMigrationBackupNotSkippedByExistingFile(t *testing.T) {
 }
 
 func TestOpenStoreRejectsNewerSchema(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ssh-gete.sqlite")
+	path := filepath.Join(t.TempDir(), "ssh-gate.sqlite")
 	store, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -575,7 +575,7 @@ var plaintextPasswords = []string{"pw-alpha-7c1e", "pw-bravo-93fd", "pw-charlie-
 // connection and one serial connection.
 func makeV3Database(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "ssh-gete.sqlite")
+	path := filepath.Join(t.TempDir(), "ssh-gate.sqlite")
 	store, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -1029,8 +1029,8 @@ func TestFindAndRemovePlaintextBackups(t *testing.T) {
 		got[filepath.Base(b.Path)] = b
 	}
 	// A leftover .tmp- (VACUUM INTO cut off) is reported as unreadable.
-	if len(got) != 4 || got["ssh-gete.sqlite.bak-v3"].Passwords != 3 || !got["ssh-gete.sqlite.bak-v2"].Unreadable ||
-		!got["ssh-gete.sqlite.bak-v3.tmp-1"].Unreadable || got["connections.json.migrated"].Passwords != 1 {
+	if len(got) != 4 || got["ssh-gate.sqlite.bak-v3"].Passwords != 3 || !got["ssh-gate.sqlite.bak-v2"].Unreadable ||
+		!got["ssh-gate.sqlite.bak-v3.tmp-1"].Unreadable || got["connections.json.migrated"].Passwords != 1 {
 		t.Fatalf("found = %+v", found)
 	}
 
@@ -1146,7 +1146,7 @@ func TestMigrationBackupIsOwnerOnly(t *testing.T) {
 // #47: a pre-v2 "承認待ち" row is never migrated into an approvable pending
 // request: with traces of a run it is interrupted, otherwise expired.
 func TestMigrationLegacyAwaitingApprovalIsNotPending(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ssh-gete.sqlite")
+	path := filepath.Join(t.TempDir(), "ssh-gate.sqlite")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
@@ -1200,7 +1200,7 @@ func TestMigrationLegacyAwaitingApprovalIsNotPending(t *testing.T) {
 
 // #3: the single-instance lock is exclusive and released by Close.
 func TestStoreInstanceLock(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ssh-gete.sqlite")
+	path := filepath.Join(t.TempDir(), "ssh-gate.sqlite")
 	first, err := openStore(path)
 	if err != nil {
 		t.Fatal(err)
@@ -1221,7 +1221,7 @@ func TestStoreInstanceLock(t *testing.T) {
 
 // #34: freshness is decided by the content, not by the file existing.
 func TestOpenStoreEmptyFileIsFresh(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ssh-gete.sqlite")
+	path := filepath.Join(t.TempDir(), "ssh-gate.sqlite")
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

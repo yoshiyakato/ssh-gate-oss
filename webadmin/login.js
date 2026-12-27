@@ -1,6 +1,6 @@
 // login.js — the /login page of the headless Web admin (phase6-headless.md
 // §6.3). POST /api/login {"token"} or {"password"} with fetch (guardHTTP requires JSON, and
-// the API guard requires X-SSH-Gete-CSRF), then go to ?next= when it is a
+// the API guard requires X-SSH-Gate-CSRF), then go to ?next= when it is a
 // same-origin path. No inline script: CSP is script-src 'self' (§6.8).
 (function (root) {
   'use strict';
@@ -10,7 +10,7 @@
       lead: '管理トークンか管理パスワードを入力してください。',
       label: '管理トークンまたはパスワード',
       submit: 'ログイン',
-      hint: 'トークンはサーバーで ssh-gete --print-admin-token を実行すると表示されます。パスワードは ssh-gete --set-admin-password で設定できます。',
+      hint: 'トークンはサーバーで ssh-gate --print-admin-token を実行すると表示されます。パスワードは ssh-gate --set-admin-password で設定できます。',
       empty: 'トークンかパスワードを入力してください。',
       invalid: 'トークンかパスワードが違います。',
       locked: '失敗が続いたため、しばらくログインできません。',
@@ -21,7 +21,7 @@
       lead: 'Enter the admin token or the admin password.',
       label: 'Admin token or password',
       submit: 'Log in',
-      hint: 'Run ssh-gete --print-admin-token on the server to show the token. Set a password with ssh-gete --set-admin-password.',
+      hint: 'Run ssh-gate --print-admin-token on the server to show the token. Set a password with ssh-gate --set-admin-password.',
       empty: 'Enter the token or the password.',
       invalid: 'The token or password is not correct.',
       locked: 'Too many failed attempts. Try again later.',
@@ -73,13 +73,13 @@
     return { password: raw };
   }
 
-  // The login response carries a per-login session key (X-SSH-Gete-Session-Key).
+  // The login response carries a per-login session key (X-SSH-Gate-Session-Key).
   // It is kept in localStorage, which only this origin (scheme, host and
   // port) can read, and the shim sends it on every /api/* request. The
   // cookie alone is not enough: browsers also send it to other ports of
   // the same host.
-  var SESSION_KEY_ITEM = 'ssh-gete-session-key';
-  var SESSION_KEY_HEADER = 'X-SSH-Gete-Session-Key';
+  var SESSION_KEY_ITEM = 'ssh-gate-session-key';
+  var SESSION_KEY_HEADER = 'X-SSH-Gate-Session-Key';
 
   function saveSessionKey(win, key) {
     if (!key) return;
@@ -97,7 +97,7 @@
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', 'X-SSH-Gete-CSRF': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-SSH-Gate-CSRF': '1' },
       body: JSON.stringify(loginBody(secret)),
     }).then(function (res) {
       if ((res.status === 204 || res.status === 200) && onKey && res.headers && typeof res.headers.get === 'function') {

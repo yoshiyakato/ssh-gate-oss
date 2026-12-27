@@ -9,8 +9,8 @@ package main
 //     old tokens are kept, and only in memory.
 //   - A 401 from the MCP listener says why: no header, a malformed header,
 //     a rotated or revoked token, or a token this listener does not know
-//     (often one meant for another ssh-gete on another port).
-//   - Agent tokens issued by `ssh-gete --issue-agent-token` (another process
+//     (often one meant for another ssh-gate on another port).
+//   - Agent tokens issued by `ssh-gate --issue-agent-token` (another process
 //     on the same database) are picked up by the running instance through
 //     SQLite's data_version, without a restart.
 //   - The command lines the settings page shows to print a token on this
@@ -215,7 +215,7 @@ func (a *App) markAgentTokensSynced(store *Store) {
 }
 
 // syncExternalAgentTokens reloads the agent tokens when another process
-// (`ssh-gete --issue-agent-token`) wrote the database since the last load.
+// (`ssh-gate --issue-agent-token`) wrote the database since the last load.
 // This instance's own writes go through its one connection and do not move
 // data_version, so the common path is a single cheap PRAGMA.
 func (a *App) syncExternalAgentTokens() {
@@ -291,7 +291,7 @@ func (a *App) mcpAuthFailure(r *http.Request) string {
 
 // mcpAuthMessage is the Japanese explanation of reason for the 401 body.
 func mcpAuthMessage(reason string, settings MCPSettings) string {
-	where := fmt.Sprintf("この ssh-gete はポート %d の %s で待ち受けています", settings.Port, settings.MCPPath)
+	where := fmt.Sprintf("この ssh-gate はポート %d の %s で待ち受けています", settings.Port, settings.MCPPath)
 	switch reason {
 	case authMissing:
 		return "Authorization ヘッダがありません。Bearer 認証が有効です。--header \"Authorization: Bearer <トークン>\" を付けてください"
@@ -302,7 +302,7 @@ func mcpAuthMessage(reason string, settings MCPSettings) string {
 	case authRevoked:
 		return "このエージェントトークンは失効させられています。新しいトークンを発行してください"
 	default:
-		return "トークンが一致しません。考えられる原因: (1) 別の ssh-gete（別のポートや別の端末）のトークンを使っている（" + where + "）、(2) トークンを作り直す前の古い値、(3) 貼り間違い"
+		return "トークンが一致しません。考えられる原因: (1) 別の ssh-gate（別のポートや別の端末）のトークンを使っている（" + where + "）、(2) トークンを作り直す前の古い値、(3) 貼り間違い"
 	}
 }
 
@@ -314,16 +314,16 @@ func (a *App) writeMCPUnauthorized(w http.ResponseWriter, r *http.Request, setti
 	log.Printf("mcp: 401 %s from %s %s", reason, remoteHostForLog(r), settings.MCPPath)
 	// RFC 6750 3.1: no error code when the request carried no credentials.
 	if reason == authMissing {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gete"`)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gate"`)
 	} else {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gete", error="invalid_token", error_description="`+reason+`"`)
+		w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gate", error="invalid_token", error_description="`+reason+`"`)
 	}
 	resp := rpcErrorResponse(nil, -32001, "unauthorized: "+message)
 	resp.Error.Data = map[string]any{
 		"reason":   reason,
 		"port":     settings.Port,
 		"mcp_path": settings.MCPPath,
-		"hint":     "共有トークンは ssh-gete が動いている端末で `ssh-gete --print-mcp-token` を実行すると今の値を確かめられます（作り直しはしません）。エージェントトークンは `ssh-gete --issue-agent-token <名前>` で作り直して新しい値を表示できます（確かめるだけのコマンドではありません。前の値は作り直し後の猶予の間だけ使え、その後は使えなくなります）。接続 URL のポートが設定画面の「待受ポート」と同じかも確かめてください",
+		"hint":     "共有トークンは ssh-gate が動いている端末で `ssh-gate --print-mcp-token` を実行すると今の値を確かめられます（作り直しはしません）。エージェントトークンは `ssh-gate --issue-agent-token <名前>` で作り直して新しい値を表示できます（確かめるだけのコマンドではありません。前の値は作り直し後の猶予の間だけ使え、その後は使えなくなります）。接続 URL のポートが設定画面の「待受ポート」と同じかも確かめてください",
 	}
 	writeJSON(w, http.StatusUnauthorized, resp)
 }
@@ -360,31 +360,31 @@ func (a *App) fillTokenCLIHintsLocked(settings *MCPSettings) {
 // ---------------------------------------------------------------- CLI
 
 // printMCPTokenCommand is `--print-mcp-token`: the shared Bearer that MCP
-// clients present. SSH_GETE_TOKEN wins, as it does in the server. The
-// database is opened read-only, so it works while ssh-gete runs.
+// clients present. SSH_GATE_TOKEN wins, as it does in the server. The
+// database is opened read-only, so it works while ssh-gate runs.
 func printMCPTokenCommand(out, errOut io.Writer, dbPath string) int {
-	if env := strings.TrimSpace(os.Getenv("SSH_GETE_TOKEN")); env != "" {
-		fmt.Fprintln(errOut, "ssh-gete: 環境変数 SSH_GETE_TOKEN の値を表示します")
+	if env := strings.TrimSpace(os.Getenv("SSH_GATE_TOKEN")); env != "" {
+		fmt.Fprintln(errOut, "ssh-gate: 環境変数 SSH_GATE_TOKEN の値を表示します")
 		fmt.Fprintln(out, env)
 		return exitOK
 	}
 	store, err := openStoreReadOnly(dbPath)
 	if err != nil {
-		fmt.Fprintf(errOut, "ssh-gete: データベースを開けません: %v\n", err)
+		fmt.Fprintf(errOut, "ssh-gate: データベースを開けません: %v\n", err)
 		return exitRuntime
 	}
 	if store == nil {
-		fmt.Fprintf(errOut, "ssh-gete: データベース %s がありません。--data-dir を確かめてください\n", dbPath)
+		fmt.Fprintf(errOut, "ssh-gate: データベース %s がありません。--data-dir を確かめてください\n", dbPath)
 		return exitRuntime
 	}
 	defer store.Close()
 	_, token, loaded, err := store.loadMCPSettings(dbPath)
 	if err != nil {
-		fmt.Fprintf(errOut, "ssh-gete: MCP 設定を読めません: %v\n", err)
+		fmt.Fprintf(errOut, "ssh-gate: MCP 設定を読めません: %v\n", err)
 		return exitRuntime
 	}
 	if !loaded || strings.TrimSpace(token) == "" {
-		fmt.Fprintln(errOut, "ssh-gete: 共有トークンはまだ発行されていません。設定画面の「トークンを発行してBearerを有効化」で発行してください")
+		fmt.Fprintln(errOut, "ssh-gate: 共有トークンはまだ発行されていません。設定画面の「トークンを発行してBearerを有効化」で発行してください")
 		return exitRuntime
 	}
 	fmt.Fprintln(out, token)
@@ -393,11 +393,11 @@ func printMCPTokenCommand(out, errOut io.Writer, dbPath string) int {
 
 // openStoreForTokenWrite opens an existing database for the one write of
 // --issue-agent-token. It takes no instance lock and runs no migration, so
-// it works next to a running ssh-gete (which picks the row up through
+// it works next to a running ssh-gate (which picks the row up through
 // syncExternalAgentTokens).
 func openStoreForTokenWrite(path string) (*Store, error) {
 	if !fileExists(path) {
-		return nil, fmt.Errorf("データベース %s がありません。一度 ssh-gete を起動するか、--data-dir を確かめてください", path)
+		return nil, fmt.Errorf("データベース %s がありません。一度 ssh-gate を起動するか、--data-dir を確かめてください", path)
 	}
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?mode=rw&_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -411,7 +411,7 @@ func openStoreForTokenWrite(path string) (*Store, error) {
 	}
 	if n == 0 {
 		_ = db.Close()
-		return nil, errors.New("このデータベースはエージェントトークンに対応していません。新しい版の ssh-gete を一度起動してください")
+		return nil, errors.New("このデータベースはエージェントトークンに対応していません。新しい版の ssh-gate を一度起動してください")
 	}
 	return &Store{db: db, path: path}, nil
 }
@@ -422,19 +422,19 @@ func openStoreForTokenWrite(path string) (*Store, error) {
 func issueAgentTokenCommand(out, errOut io.Writer, dbPath, agentName string) int {
 	agentName = strings.TrimSpace(agentName)
 	if agentName == "" {
-		fmt.Fprintln(errOut, "ssh-gete: --issue-agent-token にはエージェント名が要ります")
+		fmt.Fprintln(errOut, "ssh-gate: --issue-agent-token にはエージェント名が要ります")
 		return exitUsage
 	}
 	store, err := openStoreForTokenWrite(dbPath)
 	if err != nil {
-		fmt.Fprintf(errOut, "ssh-gete: %v\n", err)
+		fmt.Fprintf(errOut, "ssh-gate: %v\n", err)
 		return exitRuntime
 	}
 	defer store.Close()
 	bypass, reissue := false, false
 	tokens, err := store.loadAgentTokens()
 	if err != nil {
-		fmt.Fprintf(errOut, "ssh-gete: エージェントトークンを読めません: %v\n", err)
+		fmt.Fprintf(errOut, "ssh-gate: エージェントトークンを読めません: %v\n", err)
 		return exitRuntime
 	}
 	for _, t := range tokens {
@@ -444,17 +444,17 @@ func issueAgentTokenCommand(out, errOut io.Writer, dbPath, agentName string) int
 	}
 	secret, token, err := newAgentToken(agentName, bypass)
 	if err != nil {
-		fmt.Fprintf(errOut, "ssh-gete: %v\n", err)
+		fmt.Fprintf(errOut, "ssh-gate: %v\n", err)
 		return exitRuntime
 	}
 	if err := store.saveAgentToken(token); err != nil {
-		fmt.Fprintf(errOut, "ssh-gete: %s のトークンを保存できません: %v\n", agentName, err)
+		fmt.Fprintf(errOut, "ssh-gate: %s のトークンを保存できません: %v\n", agentName, err)
 		return exitRuntime
 	}
 	if reissue {
-		fmt.Fprintf(errOut, "ssh-gete: %s のトークンを作り直しました（前のトークンは起動中の ssh-gete で猶予の間だけ使えます）\n", agentName)
+		fmt.Fprintf(errOut, "ssh-gate: %s のトークンを作り直しました（前のトークンは起動中の ssh-gate で猶予の間だけ使えます）\n", agentName)
 	} else {
-		fmt.Fprintf(errOut, "ssh-gete: %s のトークンを発行しました（この表示限り・保存されるのはハッシュだけ）\n", agentName)
+		fmt.Fprintf(errOut, "ssh-gate: %s のトークンを発行しました（この表示限り・保存されるのはハッシュだけ）\n", agentName)
 	}
 	fmt.Fprintln(out, secret)
 	return exitOK

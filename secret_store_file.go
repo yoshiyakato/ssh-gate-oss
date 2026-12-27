@@ -419,7 +419,7 @@ func (denySecretStore) Delete(ctx context.Context, account string) error { retur
 // inside a test binary. Tests may replace it to check the release behaviour.
 var memorySecretsAllowed = testing.Testing
 
-// keyringEnvOverride is the backend forced by SSH_GETE_KEYRING (file | env,
+// keyringEnvOverride is the backend forced by SSH_GATE_KEYRING (file | env,
 // and memory in a test binary), or "" when the variable is unset, has another
 // value, or is memory outside tests (then a warning is logged once per call).
 func keyringEnvOverride() string {
@@ -436,7 +436,7 @@ func keyringEnvOverride() string {
 }
 
 // effectiveSecretBackend returns the backend that will be used: the
-// SSH_GETE_KEYRING environment variable (file | env; memory only in tests)
+// SSH_GATE_KEYRING environment variable (file | env; memory only in tests)
 // wins over the configured one (tests, emergencies; other values of the
 // variable are ignored, and match config.go's secretsBackend). An empty
 // configured value means keychain; an unknown one, or memory outside tests,
@@ -517,7 +517,7 @@ func selectSecretBackend(backend, file, dataDir string) (SecretStore, *envSecret
 }
 
 // installSecretBackend makes defaultSecretStore (and so NewApp) return s.
-// nil restores the default (OS keychain / SSH_GETE_KEYRING=memory). Call it
+// nil restores the default (OS keychain / SSH_GATE_KEYRING=memory). Call it
 // before NewApp, from one goroutine.
 func installSecretBackend(s SecretStore) {
 	if s == nil {
@@ -535,7 +535,7 @@ func probeSecretStore(ctx context.Context, s SecretStore) error {
 	if s == nil {
 		return ErrSecretUnavailable
 	}
-	_, err := s.Get(ctx, "probe/ssh-gete-availability")
+	_, err := s.Get(ctx, "probe/ssh-gate-availability")
 	if err == nil || errors.Is(err, ErrSecretNotFound) {
 		return nil
 	}

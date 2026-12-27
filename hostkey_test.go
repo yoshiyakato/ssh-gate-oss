@@ -358,9 +358,9 @@ func TestHostKeyStrictGUIUnknownIsNotRecorded(t *testing.T) {
 	if _, err := openSSHClient(hostKeyTestCtx(t), conn, true); hostKeyErrorKind(err) != "hostkey_unknown" {
 		t.Fatalf("strict terminal dial to an unknown host: want hostkey_unknown, got %v", err)
 	}
-	t.Setenv("SSH_GETE_STRICT_HOSTKEY", "1")
+	t.Setenv("SSH_GATE_STRICT_HOSTKEY", "1")
 	if err := testSSHConnection(hostKeyTestCtx(t), conn, false); hostKeyErrorKind(err) != "hostkey_unknown" {
-		t.Fatalf("SSH_GETE_STRICT_HOSTKEY=1 GUI dial: want hostkey_unknown, got %v", err)
+		t.Fatalf("SSH_GATE_STRICT_HOSTKEY=1 GUI dial: want hostkey_unknown, got %v", err)
 	}
 	if got := readKnownHosts(t); got != "" {
 		t.Fatalf("strict mode recorded a key: %q", got)

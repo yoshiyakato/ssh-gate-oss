@@ -68,7 +68,7 @@
 | High | app.go:668-686 executeCommandAndLog | 自動実行は完了後にしか記録されず、クラッシュすると監査が消える | 実行前に `auto_running` で記録する |
 | High | mcp_server.go:203-208 | protocolVersion を無検証でそのまま返している。ヘッダは固定値 | supportedVersions を定義して交渉する。ヘッダが不正なら 400 を返す |
 | High | mcp_server.go:276-285,325-334 | 自動実行の失敗に isError が付かない。exit_code がない | `toolResult(v,isError)` にし、`*ssh.ExitError` から exit_code を取る |
-| Medium | app.go:1076-1079 applyMCPEnv → SaveMCPSettings | 環境変数 SSH_GETE_TOKEN が DB に平文で保存される | 上書き値は `mcpEnvOverride` に分けて持ち、保存しない。GUI に「環境変数で上書き中」と表示する |
+| Medium | app.go:1076-1079 applyMCPEnv → SaveMCPSettings | 環境変数 SSH_GATE_TOKEN が DB に平文で保存される | 上書き値は `mcpEnvOverride` に分けて持ち、保存しない。GUI に「環境変数で上書き中」と表示する |
 | Medium | mcp_server.go:137 rememberMCPAgent | 認証前に記録しているうえ、無制限に増える（メモリ DoS） | 認証通過後に記録する。5分で削除し、上限は256件にする |
 | Medium | mcp_server.go:145 | Bearer の比較が定数時間ではない。401 に WWW-Authenticate がない | `subtle.ConstantTimeCompare` を使い、ヘッダを付ける |
 | Medium | mcp_server.go:81-88 /audit/events | Bearer OFF のとき全 stdout を返し、件数も無制限 | GET のみにし、Origin 付きは拒否、Bearer ON なら認証必須、limit を設ける |
@@ -100,7 +100,7 @@
 | Low | mcp_server.go:95 | MaxHeaderBytes に MaxBodyKB を流用している | 64KB 固定にする |
 | Low | v0 #8 queueCommand | args.Host（IP のこともある）を記録している | connection_id と表示名のスナップショットを記録する |
 | Low | v0 #11 | RequestedAt/LastChecked が時刻のみ | created_at（ミリ秒）を正とし、v2 の移行で RFC3339 に変換する |
-| Low | v0 #14 | SSH_GETE_MCP_ADDR が IPv6 に未対応 | net.SplitHostPort を使う |
+| Low | v0 #14 | SSH_GATE_MCP_ADDR が IPv6 に未対応 | net.SplitHostPort を使う |
 
 除外または修正した主張は次のとおりです。
 
@@ -228,7 +228,7 @@ pending → rejected | expired | withdrawn
 - **command_requests**：id、`connection_id`（NULL 可）、`host_name`（当時の名前のスナップショット）、`target_fp`（host/port/user）、`requested_command`、`executed_command`、`original_risk`、`approved_risk`、`state`（コード）、`requested_by`、`client_request_id`、`decided_by`、`decided_at`、`started_at`、`finished_at`、`expires_at`、`exit_code`、`error_kind`、stdout、stderr、`stdout_truncated`、`reject_reason`、`deleted_at`、`created_at INTEGER ms`。インデックスは `(created_at DESC)`、`(state)`、`(requested_by, client_request_id)`
 - **agent_policies**：name、bypass、`max_risk`（既定 medium）、`scope_conn_ids`、`granted_at`、`granted_by`、`expires_at`（既定8時間）。第3段で `agent_tokens(name, token_hash, bypass)` を追加します
 - **schema_meta**：`legacy_migrated`
-- **移行 v1→v2**：先に `VACUUM INTO ssh-gete.sqlite.bak-v1` で退避し、1つのトランザクションの中で次を行います。
+- **移行 v1→v2**：先に `VACUUM INTO ssh-gate.sqlite.bak-v1` で退避し、1つのトランザクションの中で次を行います。
   - テーブルを作り直し、id を採番する
   - connection_id は host と name が一致するもので埋める
   - 日本語の status をコードに変換する
@@ -321,8 +321,8 @@ MCP ● 待受中 127.0.0.1:8787
 
 ### フェーズ0：テスト基盤（約1日）
 - **変更ファイル**：`.github/workflows/test.yml`（ubuntu/macos/windows の matrix で `go vet`、`go test -race -count=1`。frontend は `npm ci && npm test && npm run build`）、`internal/sshtest/server.go`、mcp_server_test.go のヘルパー、`frontend/package.json`（vitest、jsdom）、`frontend/src/model.js`
-- **入れる差し替え口**：App の `emit` / `dial` / `hostKeyCallback` / `now`、`SSH_GETE_NO_SEED`、`serveMCP(listener)`
-- **受け入れ条件**：CI が緑であること。newTestApp が HOME、SSH_AUTH_SOCK、SSH_GETE_* を隔離していること。req.Host を `127.0.0.1:8787` に設定済みであること
+- **入れる差し替え口**：App の `emit` / `dial` / `hostKeyCallback` / `now`、`SSH_GATE_NO_SEED`、`serveMCP(listener)`
+- **受け入れ条件**：CI が緑であること。newTestApp が HOME、SSH_AUTH_SOCK、SSH_GATE_* を隔離していること。req.Host を `127.0.0.1:8787` に設定済みであること
 - **テスト**：sshtest.Server が acceptCount、execLog、maxSessions、KillAll、HostKey の差し替えを持つこと
 
 ### フェーズ1：安全性・永続化・語彙（土台）

@@ -26,7 +26,7 @@ test('login posts JSON with the CSRF header', async () => {
   assert.equal(status, 204);
   assert.equal(seen.url, '/api/login');
   assert.equal(seen.init.method, 'POST');
-  assert.equal(seen.init.headers['X-SSH-Gete-CSRF'], '1');
+  assert.equal(seen.init.headers['X-SSH-Gate-CSRF'], '1');
   assert.equal(seen.init.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(seen.init.body), { token: 'sgadm_x' });
 });
@@ -57,7 +57,7 @@ test('language and messages', () => {
 // onKey and saved where only this origin can read it.
 test('login hands the session key to onKey and saveSessionKey stores it', async () => {
   let key = null;
-  const status = await login.login(async () => ({ status: 204, headers: { get: (n) => (n === 'X-SSH-Gete-Session-Key' ? 'k-1' : null) } }), 'sgadm_x', (k) => {
+  const status = await login.login(async () => ({ status: 204, headers: { get: (n) => (n === 'X-SSH-Gate-Session-Key' ? 'k-1' : null) } }), 'sgadm_x', (k) => {
     key = k;
   });
   assert.equal(status, 204);

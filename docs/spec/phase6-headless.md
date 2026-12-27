@@ -31,7 +31,7 @@
 | `frontend/dist/index.html` | `<head>` にモジュールスクリプト1本と CSS 1本。インラインスクリプトなし | CSP で `script-src 'self'` にできる。shim は `<head>` の先頭に差し込む（§5.1） |
 | cgo | `darwin_frameworks.go` は `darwin && cgo` のときだけ。`go.bug.st/serial` の本体は pure Go（cgo は `enumerator` サブパッケージだけで、使っていない）。SQLite は modernc。go-keyring は macOS で `security` コマンド、Linux で D-Bus（pure Go）、Windows で wincred（syscall） | `CGO_ENABLED=0 -tags headless` で全 OS をクロスビルドできる |
 | 認証方式 | `AuthMethod` は `"SSH鍵認証"`（鍵ファイル。読めなければ ssh-agent）と `"パスワード保管"` | 設定ファイルでは `auth: key | password` に対応づける |
-| データの場所 | `appConfigDir()`：`SSH_GETE_CONFIG_DIR` → `os.UserConfigDir()/ssh-gete` → `~/.ssh-gete` | `--data-dir` は `SSH_GETE_CONFIG_DIR` を設定するだけで済む |
+| データの場所 | `appConfigDir()`：`SSH_GATE_CONFIG_DIR` → `os.UserConfigDir()/ssh-gate` → `~/.ssh-gate` | `--data-dir` は `SSH_GATE_CONFIG_DIR` を設定するだけで済む |
 
 並行作業の制約: 本体では別チームが `app.go`、`storage.go`、`terminal.go`、`frontend/src/main.js` などを修正している。このフェーズでは**既存ファイルの変更を次の4か所だけ**にする。
 
@@ -55,9 +55,9 @@ GUI 版と headless 専用ビルドで同じフラグを受け付けます。
 | フラグ | 意味 | 既定 |
 |---|---|---|
 | `--headless` | ウィンドウを出さず、MCP と Web 管理画面だけを動かす。headless 専用ビルドでは省略しても headless として動く | GUI 版では off |
-| `--config <path>` | YAML の設定ファイル。環境変数 `SSH_GETE_CONFIG` でも指定できる。暗黙の探索はしない（どのファイルが効いているかを曖昧にしないため） | なし（DB だけで動く） |
+| `--config <path>` | YAML の設定ファイル。環境変数 `SSH_GATE_CONFIG` でも指定できる。暗黙の探索はしない（どのファイルが効いているかを曖昧にしないため） | なし（DB だけで動く） |
 | `--listen <addr>` | Web 管理画面の待受（`host:port`）。設定ファイルの `web.listen` より優先する | `127.0.0.1:8788` |
-| `--data-dir <dir>` | DB・known_hosts・管理トークン・TLS 鍵・秘密情報ファイルを置く場所。内部では `SSH_GETE_CONFIG_DIR` を設定するだけ | `appConfigDir()` |
+| `--data-dir <dir>` | DB・known_hosts・管理トークン・TLS 鍵・秘密情報ファイルを置く場所。内部では `SSH_GATE_CONFIG_DIR` を設定するだけ | `appConfigDir()` |
 | `--tls-cert <path>` / `--tls-key <path>` | TLS の証明書と鍵（PEM） | なし |
 | `--tls-self-signed` | 自己署名証明書を自動で作って使う（§6.6） | off |
 | `--print-admin-token` | 管理トークンを標準出力に出して終了する（無ければ作る）。トークンを出すのはこのフラグを明示したときだけ | — |
@@ -68,24 +68,24 @@ GUI 版と headless 専用ビルドで同じフラグを受け付けます。
 規則:
 
 - GUI 版（Wails あり）でフラグが1つも無ければ、今と同じく GUI で起動する。GUI 版は知らない引数を無視する（macOS が古い版で付ける `-psn_…` など）。`--headless` があるときだけ厳密に解析し、知らない引数があれば終了コード2で止める。
-- 優先順位は「コマンドラインのフラグ > 環境変数（`SSH_GETE_*`）> 設定ファイル > DB > 既定値」とする。ただし DB と設定ファイルの関係は §1.4 の規則に従う。
+- 優先順位は「コマンドラインのフラグ > 環境変数（`SSH_GATE_*`）> 設定ファイル > DB > 既定値」とする。ただし DB と設定ファイルの関係は §1.4 の規則に従う。
 - 終了コード: 0 正常、1 実行時エラー、2 設定・引数の誤り（起動拒否を含む）、3 同じデータディレクトリで別のプロセスが動作中。
-- 単一インスタンス: headless はデータディレクトリの `ssh-gete.lock` を排他ロック（Unix は `flock`、Windows は `LockFileEx`）してから `NewApp` を呼ぶ。取れなければ終了コード3。GUI 版はロックを取らない（今の挙動を変えない）。GUI と headless を同時に動かすと MCP のポートも競合するので、起動時のログに注意を出す。
-- headless では `SSH_GETE_NO_SEED=1` を設定してから `NewApp` を呼ぶ。サーバーにデモ用の接続先を作らないため。
+- 単一インスタンス: headless はデータディレクトリの `ssh-gate.lock` を排他ロック（Unix は `flock`、Windows は `LockFileEx`）してから `NewApp` を呼ぶ。取れなければ終了コード3。GUI 版はロックを取らない（今の挙動を変えない）。GUI と headless を同時に動かすと MCP のポートも競合するので、起動時のログに注意を出す。
+- headless では `SSH_GATE_NO_SEED=1` を設定してから `NewApp` を呼ぶ。サーバーにデモ用の接続先を作らないため。
 - Windows の GUI 版は `windowsgui` サブシステムなので標準出力がない。`--headless` のときは `AttachConsole(ATTACH_PARENT_PROCESS)` で親のコンソールにつなぎ直す（`console_windows.go`）。常用には headless 専用ビルド（コンソールアプリ）を推奨する。
 - Linux の GUI 版は GTK と WebKit を動的リンクするので、`--headless` を付けても GTK が無い環境では起動しない。そのために headless 専用ビルドを用意する（§2）。
 
 起動時の標準出力（例。トークンそのものは出さない）:
 
 ```
-ssh-gete 1.6.0 headless
-data dir      : /var/lib/ssh-gete
-config        : /etc/ssh-gete/config.yaml (3 created, 1 overridden, 5 kept)
+ssh-gate 1.6.0 headless
+data dir      : /var/lib/ssh-gate
+config        : /etc/ssh-gate/config.yaml (3 created, 1 overridden, 5 kept)
 secrets       : keychain (env bindings: 2)
 MCP           : http://127.0.0.1:8787/mcp (bearer: on)
 web admin     : https://192.0.2.10:8788/
 TLS           : self-signed, SHA-256 3F:9A:…:C1
-admin token   : /var/lib/ssh-gete/admin-token (mode 0600)  — 表示するには --print-admin-token
+admin token   : /var/lib/ssh-gate/admin-token (mode 0600)  — 表示するには --print-admin-token
 ```
 
 ### 1.2 設定ファイルの形式
@@ -100,8 +100,8 @@ admin token   : /var/lib/ssh-gete/admin-token (mode 0600)  — 表示するに�
 ```yaml
 version: 1
 
-# 省略時は --data-dir / SSH_GETE_CONFIG_DIR / 既定の場所
-dataDir: /var/lib/ssh-gete
+# 省略時は --data-dir / SSH_GATE_CONFIG_DIR / 既定の場所
+dataDir: /var/lib/ssh-gate
 
 # seed（既定）: 起動時の初期値。以後は Web の変更を優先（§1.4）
 # enforce: 起動のたびに設定ファイルの内容で上書きする（GitOps 向け）
@@ -112,8 +112,8 @@ web:
   publicURL: ""                   # 例 https://gate.example.lan:8788。ホスト名でアクセスするとき、またはリバースプロキシの後ろに置くときに指定
   tls:
     mode: off                     # off | files | self-signed。127.0.0.1 以外では off は使えない
-    cert: /etc/ssh-gete/tls.crt   # mode: files のとき
-    key: /etc/ssh-gete/tls.key
+    cert: /etc/ssh-gate/tls.crt   # mode: files のとき
+    key: /etc/ssh-gate/tls.key
   adminTokenFile: ""              # 省略時は <dataDir>/admin-token
   session:
     idleMinutes: 30               # 5〜720
@@ -122,10 +122,10 @@ web:
 
 mcp:                              # 省略したキーは DB の値を使う
   enabled: true
-  listenAddress: 127.0.0.1        # SSH_GETE_MCP_ADDR があればそちらが優先
+  listenAddress: 127.0.0.1        # SSH_GATE_MCP_ADDR があればそちらが優先
   port: 8787
   bearerEnabled: true
-  tokenEnv: SSH_GETE_TOKEN        # Bearer トークンを読む環境変数名。値そのものは書けない
+  tokenEnv: SSH_GATE_TOKEN        # Bearer トークンを読む環境変数名。値そのものは書けない
   allowedOrigins: []
   requestTimeout: 30
   maxOutputKB: 256
@@ -151,7 +151,7 @@ connections:
     port: 22
     user: deploy
     auth: key                     # key（→ SSH鍵認証。鍵が読めなければ ssh-agent）| password（→ パスワード保管）
-    keyPath: /etc/ssh-gete/keys/prod_ed25519
+    keyPath: /etc/ssh-gate/keys/prod_ed25519
     passphraseEnv: ""             # 鍵のパスフレーズを読む環境変数
     passwordEnv: ""               # auth: password のとき。環境変数から読む
     passwordFile: ""              # または 0600 のファイルから読む（例 ${CREDENTIALS_DIRECTORY}/prod-web-1）
@@ -204,14 +204,14 @@ CREATE TABLE IF NOT EXISTS config_applied (
 - 設定ファイルから消えた項目は、既定では DB に残す（起動ログに出す）。`prune: true` のときだけ、`config_applied` に記録があるもの（＝設定ファイルが作ったもの）を削除する。Web で作った接続先は消さない。
 - `apply: enforce` では、ハッシュが同じでも毎回設定ファイルの値で上書きする。Web で変えた値は次の起動で戻る（起動ログと監査ログに出す）。
 - 秘密情報は DB にも `config_applied` にも入れない。環境変数やファイルとの対応（§7.3）は起動のたびにメモリ上で作り直す。
-- `mcp` の待受は、環境変数 `SSH_GETE_MCP_ADDR` があればそちらを優先し、設定ファイルからは反映しない（`applyMCPEnv` の今の挙動を保つ）。トークンは `tokenEnv` が `SSH_GETE_TOKEN` 以外の名前なら、その値を `SSH_GETE_TOKEN` に入れてから `NewApp` を呼ぶ（`mcpEnvToken` の既存の仕組みに乗せる）。
+- `mcp` の待受は、環境変数 `SSH_GATE_MCP_ADDR` があればそちらを優先し、設定ファイルからは反映しない（`applyMCPEnv` の今の挙動を保つ）。トークンは `tokenEnv` が `SSH_GATE_TOKEN` 以外の名前なら、その値を `SSH_GATE_TOKEN` に入れてから `NewApp` を呼ぶ（`mcpEnvToken` の既存の仕組みに乗せる）。
 - `web:` の設定は DB に入れない。設定ファイルとフラグだけで決まる。Web 画面から管理画面自身の待受を変えて締め出される事故を避けるため。
 - `--check-config` は同じ判定をして、表（作成・上書き・維持・削除）を出すだけで DB には書かない。
 
 ### 1.5 反映の順序（`runHeadless` の中）
 
 1. フラグの解析、設定ファイルの読み込みと検証（誤りなら終了コード2）
-2. `SSH_GETE_CONFIG_DIR`、`SSH_GETE_NO_SEED`、`SSH_GETE_TOKEN` を設定する
+2. `SSH_GATE_CONFIG_DIR`、`SSH_GATE_NO_SEED`、`SSH_GATE_TOKEN` を設定する
 3. 単一インスタンスのロック
 4. 秘密情報の保存先を決めて `secretBackendFactory` に入れる（§7）。`NewApp` の中のキーチェーン移行が正しい保存先に向くよう、`NewApp` より前に行う
 5. `app := NewApp()`
@@ -230,7 +230,7 @@ CREATE TABLE IF NOT EXISTS config_applied (
 | ビルド | コマンド | Wails | cgo | 用途 |
 |---|---|---|---|---|
 | GUI 版（今と同じ） | `wails build ...` | あり | macOS は使う | デスクトップ。`--headless` も受け付ける |
-| headless 専用 | `CGO_ENABLED=0 go build -tags headless -trimpath -o ssh-gete .` | **import しない** | なし | Linux サーバー、コンテナ、macOS / Windows の常駐 |
+| headless 専用 | `CGO_ENABLED=0 go build -tags headless -trimpath -o ssh-gate .` | **import しない** | なし | Linux サーバー、コンテナ、macOS / Windows の常駐 |
 
 headless 専用ビルドの対象: linux/amd64、linux/arm64、darwin/amd64、darwin/arm64、windows/amd64、windows/arm64。すべて1台の Linux からクロスビルドできる。
 
@@ -267,7 +267,7 @@ darwin_frameworks.go //go:build darwin && cgo          既存のまま（headles
 ```
 POST /api/call/SaveConnection
 Content-Type: application/json
-X-SSH-Gete-CSRF: 1
+X-SSH-Gate-CSRF: 1
 Cookie: <セッション>
 
 [ {"id":"", "name":"prod-web-1", ...} ]
@@ -415,7 +415,7 @@ window.go = { main: { App: new Proxy({}, { get: (_, name) =>
   typeof name === 'string' ? (...args) => call(name, args) : undefined }) } };
 ```
 
-- `call(name, args)` は `fetch('/api/call/' + encodeURIComponent(name), {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-SSH-Gete-CSRF':'1'}, body: JSON.stringify(args)})`。
+- `call(name, args)` は `fetch('/api/call/' + encodeURIComponent(name), {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json','X-SSH-Gate-CSRF':'1'}, body: JSON.stringify(args)})`。
 - 200 で `result` があれば resolve、`error` があればその**文字列**で reject（Wails v2 と同じ）。401 ならログイン画面へ。それ以外は `HTTP <status>: <error>` の文字列で reject。
 - `then` という名前は `undefined` を返す（Proxy が thenable と誤認されないように）。
 
@@ -456,7 +456,7 @@ shim の追加 UI: 画面右下に小さな「headless」バッジ（ログア�
 
 ### 5.4 キーボードショートカット（ブラウザ）
 
-ブラウザは Cmd+T / Cmd+W / Ctrl+Shift+T / Ctrl+Shift+W とタブの切り替えを自分で使い、ページに渡さない（Cmd+W では管理画面のタブそのものが閉じる。レビューの指摘 7）。そこで `frontend/src/shortcuts.js` に `'browser'` の組み合わせを足し、`window.__sshGeteHeadless`（shim が定義する）があれば `main.js` はそれを使う。どの OS でも Alt+Shift（macOS では Option+Shift）＋ T（新しいシェル）/ W（タブを閉じる）/ ] [ か PageDown PageUp（次・前のタブ）/ 1..9 / → ← 0（サーバー）。Option でキーの文字が変わるので、キーは `event.code`（物理的な位置）で判定する。GUI 版の組み合わせは変えない。利用者向けの表は docs/headless.md §3。
+ブラウザは Cmd+T / Cmd+W / Ctrl+Shift+T / Ctrl+Shift+W とタブの切り替えを自分で使い、ページに渡さない（Cmd+W では管理画面のタブそのものが閉じる。レビューの指摘 7）。そこで `frontend/src/shortcuts.js` に `'browser'` の組み合わせを足し、`window.__sshGateHeadless`（shim が定義する）があれば `main.js` はそれを使う。どの OS でも Alt+Shift（macOS では Option+Shift）＋ T（新しいシェル）/ W（タブを閉じる）/ ] [ か PageDown PageUp（次・前のタブ）/ 1..9 / → ← 0（サーバー）。Option でキーの文字が変わるので、キーは `event.code`（物理的な位置）で判定する。GUI 版の組み合わせは変えない。利用者向けの表は docs/headless.md §3。
 
 ## 6. 認証とセキュリティ（最重要）
 
@@ -471,7 +471,7 @@ shim の追加 UI: 画面右下に小さな「headless」バッジ（ログア�
 
 ループバックでもログインを必須にする理由: (1) 複数のユーザーがいる Linux では他のユーザーも 127.0.0.1 に届く。(2) SameSite はポートを区別しないので、同じ PC の別ポートのページ（開発サーバーなど）は「同じサイト」として Cookie を送れてしまう。Origin 検査とログインの両方で守る。
 
-そのほかの起動拒否: Web の待受と MCP の待受が同じアドレスとポート。`SSH_GETE_TOKEN`（MCP の Bearer）が管理トークンと同じ値（秘密の使い回し）。管理トークンのファイルの権限が 0600 より広い（Unix）。
+そのほかの起動拒否: Web の待受と MCP の待受が同じアドレスとポート。`SSH_GATE_TOKEN`（MCP の Bearer）が管理トークンと同じ値（秘密の使い回し）。管理トークンのファイルの権限が 0600 より広い（Unix）。
 
 ### 6.2 管理トークン
 
@@ -485,20 +485,20 @@ shim の追加 UI: 画面右下に小さな「headless」バッジ（ログア�
 
 - 既定では無い（トークンだけ）。利用者が選んだときだけ使う。トークンは常に復旧手段として使える。
 - 保存: argon2id のハッシュ（PHC 形式の1行）を `<dataDir>/admin-password`（または `web.adminPasswordFile`）に **0600** で置く。平文はどこにも残さない。ファイルのパラメーターには上限を付け（書き換えによる過大なメモリ・時間の要求を拒否）、同時に計算するのは2件まで。
-- 規則: 12 文字以上、1024 バイト以下。前後の空白、制御文字、`sgadm_` で始まる値、管理トークンと同じ値は拒否する。MCP の実効の Bearer（`SSH_GETE_TOKEN` か DB の値）と生きているエージェント用トークンと同じ値も拒否する（`POST /api/admin/password` と `--set-admin-password` の両方。レビューの指摘 4）。
+- 規則: 12 文字以上、1024 バイト以下。前後の空白、制御文字、`sgadm_` で始まる値、管理トークンと同じ値は拒否する。MCP の実効の Bearer（`SSH_GATE_TOKEN` か DB の値）と生きているエージェント用トークンと同じ値も拒否する（`POST /api/admin/password` と `--set-admin-password` の両方。レビューの指摘 4）。
 - 逆向き: 動作中の `SaveMCPSettings` は、新しい Bearer が管理トークンか管理パスワードと同じなら保存しない（起動時の検査 §6.1 は管理トークンしか見ないため）。
-- 設定: `ssh-gete --set-admin-password`（標準入力から。端末では確認の入力あり）、または `POST /api/admin/password {"current","password"}`（セッション必須。`current` は今のトークンかパスワード。`password` が空なら削除）。成功は 204。
+- 設定: `ssh-gate --set-admin-password`（標準入力から。端末では確認の入力あり）、または `POST /api/admin/password {"current","password"}`（セッション必須。`current` は今のトークンかパスワード。`password` が空なら削除）。成功は 204。
 - 設定・変更・削除のたびに世代を進めて**全セッションを無効**にする（自分も含む）。動作中のサーバーはファイルを最大5秒ごとに確かめ、外から変わっても同じく全セッションを無効にする。0600 より広い mode や壊れた中身なら、パスワードでのログインを止める（トークンは使える）。
 - `GET /api/session` の応答に `passwordSet` を足す。起動時の表示にも設定の有無を出す。
 
 ### 6.3 ログインとセッション
 
 - `GET /login`：`webadmin/login.html`（静的。インラインスクリプトなし）。`POST /api/login {"token":"…"}` または `{"password":"…"}`（どちらか一方。両方・どちらも無しは 400）を `fetch` で送る。ログイン画面は `sgadm_` で始まる入力をトークン、それ以外をパスワードとして送る（`guardHTTP` が POST に `application/json` を要求するので、フォームの送信は使わない）。
-- 成功: 204 と Cookie、それにセッション鍵（応答ヘッダ `X-SSH-Gete-Session-Key`、32 バイトの乱数）。
-  - セッション鍵は Cookie に入れない。ログイン画面がこのオリジンの localStorage（使えなければ sessionStorage）に置き、shim が `/api/*` のすべての要求に `X-SSH-Gete-Session: <鍵>` を付ける。サーバーは sha256(鍵) をセッションに持ち、`/api/*` では Cookie と鍵の両方が合うときだけ通す（合わなくてもセッションは消さない）。ページ（静的ファイル）は Cookie だけで配る。
+- 成功: 204 と Cookie、それにセッション鍵（応答ヘッダ `X-SSH-Gate-Session-Key`、32 バイトの乱数）。
+  - セッション鍵は Cookie に入れない。ログイン画面がこのオリジンの localStorage（使えなければ sessionStorage）に置き、shim が `/api/*` のすべての要求に `X-SSH-Gate-Session: <鍵>` を付ける。サーバーは sha256(鍵) をセッションに持ち、`/api/*` では Cookie と鍵の両方が合うときだけ通す（合わなくてもセッションは消さない）。ページ（静的ファイル）は Cookie だけで配る。
   - 理由: ブラウザは Cookie をポートを区別せず同じホストの全サービスへ送る（SameSite もポートを見ない）。同じ PC の別ポートのサービス（開発サーバーなど）は Cookie を受け取って、Origin を偽った別のクライアントから再送できる。localStorage はポートを含むオリジンごとなので、そこからは読めない（レビューの指摘 5）。
-  - TLS（または https の `publicURL`）のとき: `__Host-ssh-gete-admin=<id>; Path=/; HttpOnly; Secure; SameSite=Strict`
-  - 平文のループバックのとき: `ssh-gete-admin-<port>=<id>; Path=/; HttpOnly; SameSite=Strict`（ポートを名前に入れて、別ポートの別インスタンスと衝突させない）
+  - TLS（または https の `publicURL`）のとき: `__Host-ssh-gate-admin=<id>; Path=/; HttpOnly; Secure; SameSite=Strict`
+  - 平文のループバックのとき: `ssh-gate-admin-<port>=<id>; Path=/; HttpOnly; SameSite=Strict`（ポートを名前に入れて、別ポートの別インスタンスと衝突させない）
   - `Max-Age` は付けない（ブラウザを閉じたら消えるセッション Cookie）。期限はサーバー側で管理する。
 - セッション ID は 32 バイトの乱数。サーバーは sha256(ID) をキーに `{作成時刻, 最終利用時刻, 接続元, トークンの世代}` をメモリに持つ。プロセスを再起動すると全員ログアウトになる（DB に持たないことで漏洩の面を減らす）。
 - 期限: 最後の利用から `idleMinutes`（既定30分）、作成から `maxHours`（既定12時間）。認証つきの API 呼び出しと SSE の接続のたびに最終利用時刻を進める（ping では進めない）。上限 `maxSessions`（既定32）を超えたら最も古いものを消す。
@@ -513,7 +513,7 @@ shim の追加 UI: 画面右下に小さな「headless」バッジ（ログア�
 1. `securityHeaders`（§6.8）
 2. `guardHTTP(webGuardSettings, …)` を**そのまま流用**する。`webGuardSettings` は `MCPSettings{Port: Web のポート, BaseURL: publicURL, AllowedOrigins: 自分のオリジン}` で作る。自分のオリジンは、`publicURL` があればそれ、無ければ `http(s)://127.0.0.1:<port>`、`http(s)://localhost:<port>`、`http(s)://[::1]:<port>`、待受の IP。これで Host の検査（DNS リバインディング対策）、許可していない Origin の拒否、POST の `application/json` 必須が効く。
 3. `/api/*` だけに追加で:
-   - `X-SSH-Gete-CSRF: 1` が無ければ 403。カスタムヘッダは別オリジンからはプリフライトが必要になり、プリフライトは 2 で拒否される。
+   - `X-SSH-Gate-CSRF: 1` が無ければ 403。カスタムヘッダは別オリジンからはプリフライトが必要になり、プリフライトは 2 で拒否される。
    - GET 以外は `Origin` ヘッダが**必須**で、自分のオリジンと完全一致すること（ブラウザは POST の fetch に必ず Origin を付ける）。
    - `Sec-Fetch-Site` があれば `same-origin` だけを通す。
    - `Authorization` ヘッダがあれば 400（`authorization header is not accepted here`）。MCP の Bearer やエージェント用トークンを管理 API に持ち込ませない（§6.5）。
@@ -613,10 +613,10 @@ CREATE INDEX IF NOT EXISTS admin_audit_at ON admin_audit(at);
 | `keychain`（既定） | 既存の `osSecretStore` | キーチェーン。使えなければ `ErrSecretUnavailable`（保存を拒否。**今の挙動**） | キーチェーン | macOS / Windows / デスクトップの Linux |
 | `file` | 新しい `fileSecretStore` | `<dataDir>/secrets.json`（0600） | 同左 | キーチェーンの無い Linux サーバー。**明示したときだけ** |
 | `env` | 新しい `envSecretStore`（下層は書き込みを拒否する実装） | 拒否（`ErrSecretUnavailable`） | 設定ファイルで対応づけた環境変数だけ | コンテナ、systemd の `LoadCredential` |
-| `memory` | 既存の `memorySecretStore` | メモリ | メモリ | **テスト専用**。テストの外では `secrets.backend: memory` を誤りとして起動を拒否し、`SSH_GETE_KEYRING=memory` は警告して無視する（REQ-014。`memorySecretsAllowed = testing.Testing`） |
+| `memory` | 既存の `memorySecretStore` | メモリ | メモリ | **テスト専用**。テストの外では `secrets.backend: memory` を誤りとして起動を拒否し、`SSH_GATE_KEYRING=memory` は警告して無視する（REQ-014。`memorySecretsAllowed = testing.Testing`） |
 
 - 環境変数の対応づけ（`passwordEnv` / `passphraseEnv`）は、どの backend でも**上に重ねる**（`envSecretStore` が下層を包む）。対応づけた account の読み出しは環境変数を優先する。
-- `SSH_GETE_KEYRING` 環境変数に `file` と `env` も足す。設定ファイルより優先する（緊急時のため）。`memory` はテストのバイナリの中でだけ効く。
+- `SSH_GATE_KEYRING` 環境変数に `file` と `env` も足す。設定ファイルより優先する（緊急時のため）。`memory` はテストのバイナリの中でだけ効く。
 - 選択は `NewApp` の**前に**決め、`secretBackendFactory` に入れる（§1.5）。`NewApp` の中のキーチェーン移行（`migrateKeychain`）は、選んだ保存先へ移す。`file` を選んだ環境では、DB の credential 列に残っていた平文のパスワードがファイルへ移る。
 - キーチェーンが使えない環境で既定（`keychain`）のまま起動したら、起動ログに「パスワードは保存できません。鍵認証か ssh-agent を使うか、`secrets.backend: file` / `env` を選んでください」と出す（起動はする）。保存しようとすると既存の `keyring_unavailable` が返り、画面は「このセッションだけ使う」を出す（phase5-keychain §8 のまま）。
 
@@ -670,26 +670,26 @@ CREATE INDEX IF NOT EXISTS admin_audit_at ON admin_audit(at);
 
 ## 9. 配布
 
-### 9.1 systemd の unit（`packaging/systemd/ssh-gete.service`）
+### 9.1 systemd の unit（`packaging/systemd/ssh-gate.service`）
 
 ```ini
 [Unit]
-Description=ssh-gete (headless SSH gateway for AI agents)
+Description=ssh-gate (headless SSH gateway for AI agents)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=ssh-gete
-Group=ssh-gete
-ExecStart=/usr/local/bin/ssh-gete --headless --config /etc/ssh-gete/config.yaml --data-dir /var/lib/ssh-gete
-StateDirectory=ssh-gete
+User=ssh-gate
+Group=ssh-gate
+ExecStart=/usr/local/bin/ssh-gate --headless --config /etc/ssh-gate/config.yaml --data-dir /var/lib/ssh-gate
+StateDirectory=ssh-gate
 StateDirectoryMode=0700
-ConfigurationDirectory=ssh-gete
+ConfigurationDirectory=ssh-gate
 # 例: パスワードを systemd の credential で渡す（config では passwordFile: ${CREDENTIALS_DIRECTORY}/prod-web-1）
-# LoadCredential=prod-web-1:/etc/ssh-gete/secrets/prod-web-1
+# LoadCredential=prod-web-1:/etc/ssh-gate/secrets/prod-web-1
 # MCP の Bearer
-# EnvironmentFile=/etc/ssh-gete/env   （SSH_GETE_TOKEN=... 0600）
+# EnvironmentFile=/etc/ssh-gate/env   （SSH_GATE_TOKEN=... 0600）
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=30
@@ -714,14 +714,14 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 CapabilityBoundingSet=
-ReadWritePaths=/var/lib/ssh-gete
+ReadWritePaths=/var/lib/ssh-gate
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-- `ProtectHome=yes` なので、鍵は `/etc/ssh-gete/keys/`（`ssh-gete` ユーザーだけが読める 0600）に置く。ssh-agent を使う場合は `SSH_AUTH_SOCK` を渡し、`ProtectHome` を調整する。
-- 初回の管理トークン: `sudo -u ssh-gete ssh-gete --print-admin-token --data-dir /var/lib/ssh-gete`。
+- `ProtectHome=yes` なので、鍵は `/etc/ssh-gate/keys/`（`ssh-gate` ユーザーだけが読める 0600）に置く。ssh-agent を使う場合は `SSH_AUTH_SOCK` を渡し、`ProtectHome` を調整する。
+- 初回の管理トークン: `sudo -u ssh-gate ssh-gate --print-admin-token --data-dir /var/lib/ssh-gate`。
 - LAN から使う場合は `web.listen: 0.0.0.0:8788` と `tls.mode: self-signed`（または files）が必須（§6.1）。
 
 ### 9.2 Dockerfile（`packaging/docker/Dockerfile`）
@@ -730,21 +730,21 @@ WantedBy=multi-user.target
 
 ```dockerfile
 # syntax=docker/dockerfile:1
-# 使い方: release の ssh-gate-linux-<arch>-headless.tar.gz を展開した ssh-gete を
-#   dist/linux-amd64/ssh-gete、dist/linux-arm64/ssh-gete に置いてから
+# 使い方: release の ssh-gate-linux-<arch>-headless.tar.gz を展開した ssh-gate を
+#   dist/linux-amd64/ssh-gate、dist/linux-arm64/ssh-gate に置いてから
 #   docker buildx build --platform linux/amd64,linux/arm64 -f packaging/docker/Dockerfile .
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:<固定する>
 ARG TARGETARCH
-COPY --chmod=0755 dist/linux-${TARGETARCH}/ssh-gete /usr/local/bin/ssh-gete
+COPY --chmod=0755 dist/linux-${TARGETARCH}/ssh-gate /usr/local/bin/ssh-gate
 # VOLUME より前に nonroot の 0700 で作る（無いと新しい名前付きボリュームが root:root 0755 になり、
 # nonroot のプロセスが書けない。レビューの指摘 6）。distroless にはシェルが無いので空の
 # /home/nonroot を別ステージからコピーする。
 COPY --from=datadir --chown=65532:65532 --chmod=0700 /home/nonroot /data
-ENV SSH_GETE_CONFIG_DIR=/data
+ENV SSH_GATE_CONFIG_DIR=/data
 VOLUME ["/data"]
 EXPOSE 8787 8788
 USER nonroot:nonroot
-ENTRYPOINT ["/usr/local/bin/ssh-gete", "--headless", "--data-dir", "/data"]
+ENTRYPOINT ["/usr/local/bin/ssh-gate", "--headless", "--data-dir", "/data"]
 CMD ["--config", "/config/config.yaml", "--listen", "0.0.0.0:8788", "--tls-self-signed"]
 ```
 
@@ -773,10 +773,10 @@ CMD ["--config", "/config/config.yaml", "--listen", "0.0.0.0:8788", "--tls-self-
 | `ssh-gate-win-x64-headless` | windows/amd64 | zip |
 | `ssh-gate-win-arm64-headless` | windows/arm64 | zip |
 
-   - ビルド: `CGO_ENABLED=0 GOOS=… GOARCH=… go build -tags headless -trimpath -ldflags "-s -w -X main.appVersion=${GITHUB_REF_NAME}" -o ssh-gete[.exe] .`
+   - ビルド: `CGO_ENABLED=0 GOOS=… GOARCH=… go build -tags headless -trimpath -ldflags "-s -w -X main.appVersion=${GITHUB_REF_NAME}" -o ssh-gate[.exe] .`
    - 検査: `go list -deps -tags headless . | grep -q wailsapp && exit 1`
-   - 梱包には `packaging/systemd/ssh-gete.service` と `packaging/headless.example.yaml` も入れる（Linux）。
-   - macOS の headless は署名していないので、README に `xattr -d com.apple.quarantine ssh-gete` を書く。universal にする（lipo）のは macOS のランナーが要るので v1 では分ける。
+   - 梱包には `packaging/systemd/ssh-gate.service` と `packaging/headless.example.yaml` も入れる（Linux）。
+   - macOS の headless は署名していないので、README に `xattr -d com.apple.quarantine ssh-gate` を書く。universal にする（lipo）のは macOS のランナーが要るので v1 では分ける。
 3. `release` ジョブ: `needs: [build, build-headless]`。Checksums の対象を `*.zip *.tar.gz` に広げ、`files:` に `dist/*.tar.gz` を足す。
 
 test.yml への追加: `headless` ジョブ（ubuntu）で `mkdir -p frontend/dist && touch frontend/dist/.keep` の後、`CGO_ENABLED=0 go vet -tags headless ./...`、`go test -tags headless -race ./...`（race は cgo が要るのでこの行だけ `CGO_ENABLED=1`）、6つの GOOS/GOARCH で `go build -tags headless`。既存のジョブ（タグなし）でも新しいファイルのテストが走る（`runHeadless` はタグなしなので GUI 版でもテストされる）。
@@ -785,22 +785,22 @@ test.yml への追加: `headless` ジョブ（ubuntu）で `mkdir -p frontend/di
 
 ## 10. テスト計画
 
-方針: 既存の `testmain_test.go` の隔離（`SSH_GETE_CONFIG_DIR`・`HOME`・`SSH_GETE_KEYRING=memory` など）の下で動かす。本物の `~/Library/Application Support/ssh-gete` には触れない。すべて `-race`。並行系は `-count=20` でも回す。HTTP は `httptest` と実際の `net.Listen("127.0.0.1:0")` を使う。タグなしと `-tags headless` の両方で回す。
+方針: 既存の `testmain_test.go` の隔離（`SSH_GATE_CONFIG_DIR`・`HOME`・`SSH_GATE_KEYRING=memory` など）の下で動かす。本物の `~/Library/Application Support/ssh-gate` には触れない。すべて `-race`。並行系は `-count=20` でも回す。HTTP は `httptest` と実際の `net.Listen("127.0.0.1:0")` を使う。タグなしと `-tags headless` の両方で回す。
 
 | ファイル | 主なテスト |
 |---|---|
 | `cli_test.go` | フラグの組み合わせ、GUI モードで知らない引数を無視すること、headless で知らない引数を拒否すること、優先順位（フラグ > 環境変数 > 設定ファイル） |
 | `config_file_test.go` | 正常なファイル、知らないキー（`password:` を含む）の拒否、`${VAR}` の展開がパスのキーだけで起きること、group/other 書き込み可のファイルの拒否、検証の規則（名前の重複、待受の衝突、`passwordEnv` と `passwordFile` の同時指定） |
-| `config_apply_test.go` | §1.4 の表の全行（新規・未変更なら DB 優先・変更なら設定ファイル優先で書かれたキーだけ上書き）、Web で名前を変えた後も重複しないこと、`prune` が設定ファイル由来だけを消すこと、`enforce`、`SSH_GETE_MCP_ADDR` があると待受を反映しないこと、MCP の反映が `SaveMCPSettings` と同じ DB の行になること（再起動を除く）、反映の後の `startup` で MCP が1回だけ Listen すること、`--check-config` が DB に書かないこと |
+| `config_apply_test.go` | §1.4 の表の全行（新規・未変更なら DB 優先・変更なら設定ファイル優先で書かれたキーだけ上書き）、Web で名前を変えた後も重複しないこと、`prune` が設定ファイル由来だけを消すこと、`enforce`、`SSH_GATE_MCP_ADDR` があると待受を反映しないこと、MCP の反映が `SaveMCPSettings` と同じ DB の行になること（再起動を除く）、反映の後の `startup` で MCP が1回だけ Listen すること、`--check-config` が DB に書かないこと |
 | `secret_store_file_test.go` | 往復、0600 で作ること、広い権限のファイルを読まないこと、rename の原子性（途中で失敗しても元が残る）、上限、`SecretStore` の約束（`secret_store_test.go` の共通テストを流用） |
 | `secret_store_env_test.go` | bind した account の Get、同じ値の Set が成功し違う値が失敗すること、Delete が何もしないこと、bind していない account が下層に行くこと、`storeSecretVerified` が通ること |
-| `secret_store_select_test.go` | backend ごとの選択、`SSH_GETE_KEYRING` の優先、`NewApp` の移行が選んだ保存先に向くこと |
+| `secret_store_select_test.go` | backend ごとの選択、`SSH_GATE_KEYRING` の優先、`NewApp` の移行が選んだ保存先に向くこと |
 | `web_rpc_test.go` | 許可リストの全メソッドを1回ずつ呼べること、許可リスト外が 404、引数の数と型の誤りが 400（Wails と同じ文言）、`(T, error)` の error が `{"error":…}`、パニックが 500、JSON の形が `models.ts` と一致すること（`Connection`・`MCPSettings`・`DashboardData` の往復）、`TestWebCallableCoversExportedMethods`、App.js との一致（あれば） |
 | `web_events_test.go` | 全クライアントに届くこと、publish がブロックしないこと（止まったクライアントがいても publish が 1ms 以内に戻る）、遅いクライアントが切られて他は続くこと、`Last-Event-ID` での再送、リングから落ちた後の `headless:resync` の中身（offsets・exits・sessions）、`o` の累計の正しさ（`dropped` を含む）、ping、ログアウトで SSE が閉じること |
 | `web_auth_test.go` | トークンの作成（0600、接頭辞、標準出力にパスだけ）、ログインの成功と失敗、定数時間の比較を使っていること、Cookie の属性（TLS のとき `__Host-`・`Secure`、平文のときポート付きの名前）、idle と最大の期限、ログイン時の ID の作り直し、上限、再発行で全セッションが無効になること（ファイルを外から書き換えた場合も） |
 | `web_limiter_test.go` | 遅延の増え方、接続元のロック、全体のロックがループバックを止めないこと、成功で回数が消えること（時計は差し替え） |
-| `web_guard_test.go` | 別の Host（DNS リバインディング）が 403、別の Origin が 403、POST に Origin が無いと 403、`X-SSH-Gete-CSRF` が無いと 403、`text/plain` の POST が 415、`Sec-Fetch-Site: cross-site` が 403、`Authorization` ヘッダが 400、本文の上限、全応答にセキュリティ用のヘッダがあること、未ログインのページが `/login` に、API が 401 になること |
-| `web_separation_test.go` | MCP の Bearer・エージェント用トークンで管理 API が呼べないこと、管理トークン・管理の Cookie で MCP が 401 になること、`SSH_GETE_TOKEN` と管理トークンが同じなら起動を拒否すること |
+| `web_guard_test.go` | 別の Host（DNS リバインディング）が 403、別の Origin が 403、POST に Origin が無いと 403、`X-SSH-Gate-CSRF` が無いと 403、`text/plain` の POST が 415、`Sec-Fetch-Site: cross-site` が 403、`Authorization` ヘッダが 400、本文の上限、全応答にセキュリティ用のヘッダがあること、未ログインのページが `/login` に、API が 401 になること |
+| `web_separation_test.go` | MCP の Bearer・エージェント用トークンで管理 API が呼べないこと、管理トークン・管理の Cookie で MCP が 401 になること、`SSH_GATE_TOKEN` と管理トークンが同じなら起動を拒否すること |
 | `web_tls_test.go` | 自己署名の作成と SAN、期限が近いときの作り直し、鍵の 0600、指紋の表示、非ループバックで TLS が無いと起動を拒否すること（§6.1 の表の全行） |
 | `web_static_test.go` | shim の差し込み位置（`<head>` の直後、モジュールスクリプトより前）、`<head>` が無い index で起動を拒否すること、ハッシュ付きファイルのキャッシュヘッダ、`/headless-shim.js` がセッション必須で `/login-assets/` は不要なこと |
 | `web_audit_test.go` | §3.3 の「監査」列どおりに記録されること、秘密（パスワード、パスフレーズ、トークン、`tokenInput`）が監査にもログにも出ないこと（既知の値を入れて全文を検索する）、保持件数、chan が溢れても応答が遅れないこと |
@@ -885,7 +885,7 @@ test.yml への追加: `headless` ジョブ（ubuntu）で `mkdir -p frontend/di
 
 | ファイル | 内容 |
 |---|---|
-| `packaging/systemd/ssh-gete.service` | §9.1 |
+| `packaging/systemd/ssh-gate.service` | §9.1 |
 | `packaging/docker/Dockerfile`・`packaging/docker/README.md` | §9.2 |
 | `.github/workflows/release.yml`（追加だけ） | §9.3 の `frontend-dist` の受け渡し、`build-headless`、release の対象 |
 | `.github/workflows/test.yml`（追加だけ） | `headless` ジョブ |

@@ -1,21 +1,21 @@
-# ssh-gete
+# ssh-gate
 
 **AI エージェントの SSH 実行に、人間の承認をはさむゲートウェイ。**
 
-`ssh-gete`（リポジトリ名 `ssh-gate-oss`）は、AI エージェント（Claude などの MCP クライアント）の SSH 越しのコマンド実行を **承認キューにためる**、ローカル完結のデスクトップアプリです。エージェントが `execute_command` を呼んでも、人間が GUI で承認するまで実行されません。既定では Low リスクのコマンドでも自動実行しません（secure by default）。自動で通すのは、人が期限付きで許したときだけです。
+`ssh-gate`（リポジトリ名 `ssh-gate-oss`）は、AI エージェント（Claude などの MCP クライアント）の SSH 越しのコマンド実行を **承認キューにためる**、ローカル完結のデスクトップアプリです。エージェントが `execute_command` を呼んでも、人間が GUI で承認するまで実行されません。既定では Low リスクのコマンドでも自動実行しません（secure by default）。自動で通すのは、人が期限付きで許したときだけです。
 
 SSH に加えて、**シリアルポート**の対話コンソールも内蔵しています（こちらは人間の直接操作専用）。
 さらに、PC に USB でつないだ **Android 端末（adb）** も接続先にでき、SSH と同じ承認キューを通してエージェントから操作できます。
 
-> `gete` は「ゲート（gate＝門番）」から。エージェントと実機の間に立つ承認関門です。
+> `gate` は「ゲート（門番）」。エージェントと実機の間に立つ承認関門です。v1.04 までは内部の名前が `ssh-gete`（打ち間違い）でした。v1.05 で `ssh-gate` にそろえ、旧名のデータ・環境変数・キーチェーンは引き継ぎます（[旧名 ssh-gete からの移行](#旧名-ssh-gete-からの移行)）。
 
 ---
 
 ## なぜ必要か
 
-一般的な MCP の SSH サーバーは、エージェントの指示をそのまま実行します。判断ミスやプロンプトインジェクション一発が、`rm -rf` や `systemctl stop` を本番で走らせ得ます。`ssh-gete` はその間に「人間が見て承認する画面」を1枚はさみます。
+一般的な MCP の SSH サーバーは、エージェントの指示をそのまま実行します。判断ミスやプロンプトインジェクション一発が、`rm -rf` や `systemctl stop` を本番で走らせ得ます。`ssh-gate` はその間に「人間が見て承認する画面」を1枚はさみます。
 
-| | 素の SSH ツール | ssh-gete |
+| | 素の SSH ツール | ssh-gate |
 |---|---|---|
 | エージェントの指示 | 即実行 | 承認キューに保留 |
 | Low リスクのコマンド | 自動で実行 | 既定は承認必須（自動で通すのは人が期限付きで選んだときだけ） |
@@ -80,20 +80,20 @@ go test ./...   # バックエンドのテスト
 Claude Code なら、設定画面の「エージェントをつなぐ」に出る次の1行をコピーして実行するだけです（URL はこの端末の IP とポート入り）。
 
 ```sh
-claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http ssh-gate http://<この端末のIP>:<port>/mcp --header "Authorization: Bearer <token>"
 ```
 
-トークンは ssh-gete が動いている端末で、起動したまま表示できます（画面に macOS / Linux / Windows 用のコマンドが出ます）。
+トークンは ssh-gate が動いている端末で、起動したまま表示できます（画面に macOS / Linux / Windows 用のコマンドが出ます）。
 
 | 取り出すもの | コマンド |
 |---|---|
-| 共有 Bearer トークン（管理者用） | `ssh-gete --print-mcp-token` |
-| エージェントトークン（発行・作り直し） | `ssh-gete --issue-agent-token <名前>` |
-| Web 管理画面の管理トークン（headless） | `ssh-gete --print-admin-token` |
+| 共有 Bearer トークン（管理者用） | `ssh-gate --print-mcp-token` |
+| エージェントトークン（発行・作り直し） | `ssh-gate --issue-agent-token <名前>` |
+| Web 管理画面の管理トークン（headless） | `ssh-gate --print-admin-token` |
 
 - トークンを作り直しても、前のトークンは「作り直し後の旧トークン猶予」（既定 10 分）の間は使えます。その間に設定を差し替えてください。
 - **漏れたトークンをすぐ止めたいときは作り直しでは足りません。** エージェントトークンは「失効」を使ってください。共有 Bearer トークンには失効が無いので、先に猶予を 0 にして保存してから作り直してください。
-- 401 の応答には理由（`token_mismatch` / `token_rotated` / `token_revoked` など）と、このサーバーの待受ポートが入ります。`token_mismatch` のときは、別のポートで動く別の ssh-gete に向けていないかを確かめてください。
+- 401 の応答には理由（`token_mismatch` / `token_rotated` / `token_revoked` など）と、このサーバーの待受ポートが入ります。`token_mismatch` のときは、別のポートで動く別の ssh-gate に向けていないかを確かめてください。
 
 提供ツール：
 
@@ -179,7 +179,7 @@ adb の接続先と v1.04 の機能の関係：
 - 出力上限・接続/コマンドのタイムアウト・SIGKILL。
 - 既定はローカル待受。任意で Bearer 認証・ボディ上限・CORS 制限。
 - 鍵パスフレーズは DB 非保存（メモリのみ）。トークンはマスク表示。
-- ホスト鍵検証は既定オフ（`SSH_GETE_STRICT_HOSTKEY=1` で厳格化）。
+- ホスト鍵検証は既定オフ（`SSH_GATE_STRICT_HOSTKEY=1` で厳格化）。
 
 詳細な設計・コード解説は [`docs/解説.md`](docs/%E8%A7%A3%E8%AA%AC.md) を参照してください。
 

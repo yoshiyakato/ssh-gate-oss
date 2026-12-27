@@ -256,10 +256,10 @@ func TestRuntimeMCPAndAdminCredentialsStayApart(t *testing.T) {
 }
 
 // Finding 4, CLI path: --set-admin-password refuses the Bearer saved in the
-// database, an agent token and SSH_GETE_TOKEN.
+// database, an agent token and SSH_GATE_TOKEN.
 func TestSetAdminPasswordCLIRefusesMCPSecrets(t *testing.T) {
 	h := newHeadlessHarness(t)
-	dir := os.Getenv("SSH_GETE_CONFIG_DIR")
+	dir := os.Getenv("SSH_GATE_CONFIG_DIR")
 	app := NewApp()
 	const bearer = "mcp-bearer-token-for-cli-0123456789ab"
 	settings := app.GetMCPSettings()
@@ -271,13 +271,13 @@ func TestSetAdminPasswordCLIRefusesMCPSecrets(t *testing.T) {
 	issued := app.IssueAgentToken("agent-cli")
 	app.shutdown(context.Background())
 
-	reserved := storedMCPSecrets(filepath.Join(dir, "ssh-gete.sqlite"))
+	reserved := storedMCPSecrets(filepath.Join(dir, "ssh-gate.sqlite"))
 	if !reserved(bearer) || !reserved(issued.Token) || reserved("an unrelated new password") {
 		t.Fatal("storedMCPSecrets answers wrong")
 	}
-	t.Setenv("SSH_GETE_TOKEN", "env-bearer-token-0123456789abcdef")
+	t.Setenv("SSH_GATE_TOKEN", "env-bearer-token-0123456789abcdef")
 	if !reserved("env-bearer-token-0123456789abcdef") || !reserved(bearer) {
-		t.Fatal("SSH_GETE_TOKEN or the overridden saved Bearer not refused")
+		t.Fatal("SSH_GATE_TOKEN or the overridden saved Bearer not refused")
 	}
 
 	h.deps.stdin = strings.NewReader(bearer + "\n")
@@ -285,7 +285,7 @@ func TestSetAdminPasswordCLIRefusesMCPSecrets(t *testing.T) {
 	if code := runHeadlessWith(context.Background(), CLIOptions{Headless: true, SetAdminPassword: true}, fstest.MapFS{}, h.deps); code != exitUsage {
 		t.Fatalf("CLI accepted the Bearer as the admin password: exit %d %s", code, h.errOut.String())
 	}
-	if _, _, err := readAdminPasswordFile(filepath.Join(os.Getenv("SSH_GETE_CONFIG_DIR"), adminPasswordFileName)); err == nil {
+	if _, _, err := readAdminPasswordFile(filepath.Join(os.Getenv("SSH_GATE_CONFIG_DIR"), adminPasswordFileName)); err == nil {
 		t.Fatal("password file written")
 	}
 }
