@@ -165,8 +165,12 @@ func TestAISessionExecTransportOverSSH(t *testing.T) {
 	if v := send("cat"); v["state"] != stateAutoSucceeded {
 		t.Fatalf("cat (stdin EOF) = %v", v)
 	}
-	if v := send("cd /nope"); v["state"] != stateAutoFailed || v["cwd"] != "/var/www" {
-		t.Fatalf("cd /nope = %v", v)
+	// u06: cd /nope ran and exited non-zero: auto_failed (compat) but outcome
+	// completed with its exit code, and not isError.
+	n++
+	if v, isErr := call("send_line", map[string]any{"session_id": id, "line": "cd /nope", "client_request_id": fmt.Sprint("l", n)}); v["state"] != stateAutoFailed || v["cwd"] != "/var/www" ||
+		isErr || v["outcome"] != outcomeCompleted || v["exit_code"] == nil || v["exit_code"] == float64(0) {
+		t.Fatalf("cd /nope = isError %v %v", isErr, v)
 	}
 	if v := send("head config.ini"); strings.Contains(mustJSON(t, v), "hunter22") || !strings.Contains(v["output"].(string), "[REDACTED:password:") {
 		t.Fatalf("secret = %v", v)

@@ -84,6 +84,17 @@ go test ./...   # バックエンドのテスト
 
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
 
+結果の読み方（`execute_command` / `get_request_status` / `send_line` 共通）：
+
+| `outcome` | 意味 | `isError` |
+|---|---|---|
+| `completed` | コマンドが最後まで実行された。終了コードは `exit_code`（`grep` の 1 や意図した `exit 2` など、非ゼロでも `completed`） | 付かない |
+| `gate_failed` | ゲート側で実行できなかった（拒否・期限切れ・取り下げ・接続不可・認証失敗・ホスト鍵など。理由は `gate_reason`） | 即時実行のときだけ付く |
+| `aborted` | 実行が途中で止まった（タイムアウト・中断。理由は `gate_reason`） | 即時実行のときだけ付く |
+| `pending` / `running` | 承認待ち / 実行中 | 付かない |
+
+互換のため `state`（非ゼロ終了は `failed` / `auto_failed`）と `error_kind`（`exit_nonzero`）は従来どおり返します。GUI・Web 管理画面では、非ゼロ終了は「完了（終了コード N）」と表示します。
+
 ---
 
 ## セキュリティ設計（要点）

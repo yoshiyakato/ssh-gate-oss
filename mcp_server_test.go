@@ -521,7 +521,7 @@ func TestBypassPolicyLimits(t *testing.T) {
 	if out := call("prod-db", "echo ok"); out["state"] != statePending {
 		t.Fatalf("prod tag must queue: %v", out)
 	}
-	if out := call("lab", "exit 3"); out["state"] != stateAutoFailed || out["exit_code"] != float64(3) || out["error_kind"] != "exit_nonzero" {
+	if out := call("lab", "exit 3"); out["state"] != stateAutoFailed || out["exit_code"] != float64(3) || out["error_kind"] != "exit_nonzero" || out["outcome"] != outcomeCompleted {
 		t.Fatalf("non-zero exit: %v", out)
 	}
 }
@@ -1628,18 +1628,32 @@ func TestConcurrentClientRequestIDRunsOnce(t *testing.T) {
 }
 
 // TestDeduplicatedFailureKeepsIsError: a retry of a failed bypassed run
-// reports the same isError as the original answer.
+// reports the same isError as the original answer. Since u06 a non-zero exit
+// is not a failure (isError false on both answers); a gate failure (here an
+// untrusted host key) is isError on both.
 func TestDeduplicatedFailureKeepsIsError(t *testing.T) {
 	app := newTestApp(t)
-	_, token := bypassAgent(t, app)
+	srv, token := bypassAgent(t, app)
 	args := `{"host":"lab","command":"exit 3","agent_name":"trusted","client_request_id":"k-fail"}`
 	first, firstErr := callToolAuth(t, app, token, "execute_command", args)
-	if first["state"] != stateAutoFailed || !firstErr {
+	if first["state"] != stateAutoFailed || firstErr || first["outcome"] != outcomeCompleted {
 		t.Fatalf("original: isError=%v %v", firstErr, first)
 	}
 	retry, retryErr := callToolAuth(t, app, token, "execute_command", args)
-	if retry["deduplicated"] != true || retry["request_id"] != first["request_id"] || !retryErr {
+	if retry["deduplicated"] != true || retry["request_id"] != first["request_id"] || retryErr || retry["outcome"] != outcomeCompleted {
 		t.Fatalf("retry: isError=%v %v", retryErr, retry)
+	}
+	dead := srv.Connection("dead") // nothing listens on its port: connect fails
+	dead.Port = closedTCPPort(t)
+	addTestConnection(t, app, dead)
+	gateArgs := `{"host":"dead","command":"echo x","agent_name":"trusted","client_request_id":"k-gate"}`
+	gate, gateErr := callToolAuth(t, app, token, "execute_command", gateArgs)
+	if gate["state"] != stateAutoFailed || !gateErr || gate["outcome"] != outcomeGateFailed {
+		t.Fatalf("gate failure: isError=%v %v", gateErr, gate)
+	}
+	gateRetry, gateRetryErr := callToolAuth(t, app, token, "execute_command", gateArgs)
+	if gateRetry["deduplicated"] != true || !gateRetryErr || gateRetry["outcome"] != outcomeGateFailed {
+		t.Fatalf("gate failure retry: isError=%v %v", gateRetryErr, gateRetry)
 	}
 	ok, okErr := callToolAuth(t, app, token, "execute_command", `{"host":"lab","command":"echo fine","agent_name":"trusted","client_request_id":"k-ok"}`)
 	again, againErr := callToolAuth(t, app, token, "execute_command", `{"host":"lab","command":"echo fine","agent_name":"trusted","client_request_id":"k-ok"}`)

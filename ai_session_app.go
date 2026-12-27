@@ -435,6 +435,7 @@ func (a *App) aiSessionMCPSendLine(ctx context.Context, owner string, caller mcp
 	if req.Status == statePending {
 		view.ExpiresAt = req.ExpiresAt
 	}
+	view.Outcome, view.GateReason = requestOutcome(req)
 	if requestIsFinal(req.Status) {
 		end := s.out.TextEnd()
 		if found && rec.CursorEnd >= rec.CursorStart && rec.CursorEnd > 0 {

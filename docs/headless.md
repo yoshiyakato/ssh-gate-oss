@@ -243,6 +243,8 @@ docker run -d --name ssh-gete \
 - Windows の GUI 版は `--headless` のとき親のコンソールにつなぎ直してログを出します。サービスとしての登録はまだ用意していないので、タスクスケジューラ（ログオン時に実行）か NSSM を使ってください。
 - GUI 版と headless を同じデータディレクトリで同時に動かさないでください（MCP のポートも競合します）。headless は2つ目の起動を終了コード3で拒否します。
 
+MCP の結果の読み方（`outcome` / `exit_code` / `isError`）は GUI 版と同じです（README の「エージェント（MCP クライアント）からの接続」）。コマンドが非ゼロで終了しても `isError` にはならず `outcome=completed` と `exit_code` が返ります。Web 管理画面の履歴でも「完了（終了コード N）」と表示します。
+
 ## 10. うまく動かないとき
 
 | 症状 | 確認すること |
