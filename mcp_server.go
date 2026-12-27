@@ -34,7 +34,8 @@ var requestStates = []string{
 	stateInterrupted, stateAutoRunning, stateAutoSucceeded, stateAutoFailed,
 }
 
-var errorKinds = []string{"connect", "auth", "credential_unavailable", "hostkey", "hostkey_unknown", "timeout", "exit_nonzero", "canceled"}
+var errorKinds = append([]string{"connect", "auth", "credential_unavailable", "hostkey", "hostkey_unknown", "timeout", "exit_nonzero", "canceled"},
+	adbErrorKinds...)
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -315,6 +316,8 @@ func (a *App) callMCPTool(ctx context.Context, caller mcpCaller, params toolCall
 			return nil, err
 		}
 		return a.executeCommandTool(ctx, caller, args)
+	case "adb_devices", "adb_install", "adb_uninstall", "adb_push", "adb_pull", "adb_screencap", "adb_logcat", "adb_fetch_artifact":
+		return a.callADBTool(ctx, caller, params)
 	default:
 		if result, rpcErr, handled := a.callAISessionTool(ctx, caller, params); handled { // REQ-016
 			return result, rpcErr
@@ -369,6 +372,13 @@ func (a *App) listHostsForAgent(args listHostsArgs) []map[string]any {
 				"executable": false,
 				"in_use":     inUse,
 			})
+			continue
+		}
+		if conn.isADB() {
+			if args.ConnectedOnly && inflight[conn.ID] == 0 {
+				continue
+			}
+			hosts = append(hosts, adbHostEntry(conn, inflight[conn.ID], pending[conn.ID]))
 			continue
 		}
 		rt := terminals[conn.ID]
@@ -470,7 +480,7 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 		return toolError("serial_not_supported", "serial connections are interactive-only; not executable via MCP", nil), nil
 	}
 
-	risk := classifyRisk(args.Command)
+	risk := classifyRiskFor(conn, args.Command)
 	if a.needsHumanApproval(conn, risk, args.Command, caller, agentName, args.ForceQueue) {
 		req, err := a.queueCommandWithTimeout(conn, args.Command, args.Reason, agentName, risk, args.ClientRequestID, args.TimeoutSeconds)
 		if err != nil {
@@ -552,7 +562,7 @@ func (a *App) runBypassedCommand(ctx context.Context, conn Connection, args exec
 			// SSH start: record it without running the command.
 			execErr = cause
 		} else {
-			result, execErr = a.executeSSH(execCtx, conn, args.Command, args.TimeoutSeconds, mcpCredentialTimeout)
+			result, execErr = a.executeSSH(withExecRequestID(execCtx, req.ID), conn, args.Command, args.TimeoutSeconds, mcpCredentialTimeout)
 		}
 		state := stateAutoSucceeded
 		switch {
@@ -857,7 +867,7 @@ func (a *App) hostCandidates(ref string, limit int) []string {
 	defer a.mu.RUnlock()
 	var near, rest []string
 	for _, conn := range a.conns {
-		if conn.connectionType() != "SSH" {
+		if conn.connectionType() == "Serial" {
 			continue
 		}
 		if lower != "" && strings.Contains(strings.ToLower(conn.Name), lower) {
@@ -899,7 +909,7 @@ func mcpTools() []map[string]any {
 	}
 	strArray := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 	errorProps := map[string]any{
-		"error_kind":     str("ツールエラーのコード（host_not_found / ambiguous_host / serial_not_supported / server_busy / unauthorized_bypass）または実行エラーの種類"),
+		"error_kind":     str("ツールエラーのコード（host_not_found / ambiguous_host / serial_not_supported / not_adb_host / server_busy / unauthorized_bypass）または実行エラーの種類"),
 		"message":        str("エラーの説明"),
 		"candidates":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": maxCandidates, "description": "候補の接続先名"},
 		"retry_after_ms": map[string]any{"type": "integer", "description": "server_busy のとき、再試行までの目安（ミリ秒）"},
@@ -975,8 +985,8 @@ func mcpTools() []map[string]any {
 	}
 	hostProps := map[string]any{
 		"name":              str("接続先名"),
-		"type":              map[string]any{"type": "string", "enum": []string{"ssh", "serial"}},
-		"executable":        boolean("MCP から実行できるか（serial は常に false）"),
+		"type":              map[string]any{"type": "string", "enum": []string{"ssh", "serial", "adb"}},
+		"executable":        boolean("MCP から実行できるか（serial は常に false、adb は true）"),
 		"tags":              strArray,
 		"description":       str("接続先の説明"),
 		"connected":         boolean("ターミナルか実行中のコマンドで接続しているか"),
@@ -985,12 +995,15 @@ func mcpTools() []map[string]any {
 		"inflight":          map[string]any{"type": "integer"},
 		"pending_approvals": map[string]any{"type": "integer"},
 		"in_use":            boolean("serial: このアプリのターミナルで使用中か"),
+		"device_serial":     str("adb: この接続先が結び付いている端末のシリアル（adb -s に渡す値）"),
+		"transport":         str("adb: usb か tcp"),
+		"adb":               map[string]any{"type": "object", "description": "adb: ゲート PC 上の adb 実行ファイル（found / source / path）"},
 	}
 	return append([]map[string]any{
 		{
 			"name":        "list_hosts",
 			"title":       "接続先一覧",
-			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。",
+			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。type=adb の接続先（ゲート PC に USB でつないだ Android 端末）は execute_command（adb shell）と adb_* ツールで操作できます。",
 			"annotations": map[string]any{"title": "接続先一覧", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -1007,7 +1020,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":         "execute_command",
 			"title":        "コマンド実行を要求",
-			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。",
+			"description":  "SSH コマンド（type=adb の接続先では adb -s <シリアル> shell のコマンド）の実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。",
 			"annotations":  map[string]any{"title": "コマンド実行を要求", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true},
 			"inputSchema":  executeSchema,
 			"outputSchema": object(executeProps),
@@ -1060,7 +1073,7 @@ func mcpTools() []map[string]any {
 				"agent":    str("絞り込んだエージェント名（all_agents のときは *）"),
 			}),
 		},
-	}, aiSessionTools()...)
+	}, append(adbTools(), aiSessionTools()...)...)
 }
 
 // toolResult wraps a tool's output. structuredContent carries the object;

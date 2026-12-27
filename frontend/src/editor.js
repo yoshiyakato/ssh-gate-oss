@@ -17,6 +17,7 @@ import {
   DeleteConnection,
   DisconnectConnection,
   GetHostKeyInfo,
+  ListADBDevices,
   ListSerialPorts,
   ResetHostKey,
   SaveConnection,
@@ -44,6 +45,16 @@ export const EDITOR_I18N = {
     'edit.name': '接続先名',
     'edit.type': '接続種類',
     'edit.typeSerial': 'Serial（シリアル）',
+    'edit.typeADB': 'ADB（Android 端末）',
+    'edit.adbSerial': '端末のシリアル',
+    'edit.adbSerialHelp': '複数台をつなぐときは必ず指定します（空欄は 1 台だけのとき）。',
+    'edit.adbDetect': '検出',
+    'edit.adbNoDevices': '端末が見つかりません',
+    'edit.adbPath': 'adb のパス',
+    'edit.adbPathHelp': '空欄なら自動で探します（PATH → /opt/homebrew/bin → /usr/local/bin → Android SDK）。',
+    'edit.adbTransport': '無線 adb（ホスト:ポート）',
+    'edit.adbTransportHelp': 'USB 接続なら空欄。',
+    'edit.calloutADB': 'Android 端末（adb）の接続先です。MCP からの操作（adb shell・インストール・画面取得など）はすべて承認キューに入ります。',
     'edit.host': 'ホスト名 / IPアドレス',
     'edit.port': 'ポート',
     'edit.user': 'ユーザー名',
@@ -153,6 +164,16 @@ export const EDITOR_I18N = {
     'edit.name': 'Connection Name',
     'edit.type': 'Connection Type',
     'edit.typeSerial': 'Serial',
+    'edit.typeADB': 'ADB (Android device)',
+    'edit.adbSerial': 'Device Serial',
+    'edit.adbSerialHelp': 'Required when several devices are attached (blank = the only device).',
+    'edit.adbDetect': 'Detect',
+    'edit.adbNoDevices': 'No devices found',
+    'edit.adbPath': 'adb Path',
+    'edit.adbPathHelp': 'Blank = auto-detect (PATH, /opt/homebrew/bin, /usr/local/bin, Android SDK).',
+    'edit.adbTransport': 'Wireless adb (host:port)',
+    'edit.adbTransportHelp': 'Leave blank for USB.',
+    'edit.calloutADB': 'Android device (adb). Every MCP operation (adb shell, install, screenshot, ...) goes to the approval queue.',
     'edit.host': 'Hostname / IP Address',
     'edit.port': 'Port',
     'edit.user': 'Username',
@@ -427,6 +448,7 @@ function displayName(connection, t) {
 }
 
 function testTarget(connection) {
+  if (connection.type === 'ADB') return `adb ${connection.adbSerial || connection.adbTransport || '(auto)'}`;
   if (connection.type === 'Serial') return `${connection.serialPort || '-'} @ ${connection.baudRate || 115200}`;
   return `${connection.user}@${connection.host}:${connection.port}`;
 }
@@ -446,6 +468,9 @@ function newDraft(t) {
     dataBits: 8,
     parity: 'none',
     stopBits: '1',
+    adbPath: '',
+    adbSerial: '',
+    adbTransport: '',
     connectTimeout: 10,
     commandTimeout: 30,
     tags: [],
@@ -473,7 +498,7 @@ function syncFormToDraft(state) {
   editor.draft = {
     ...base,
     name: pick('name'),
-    type: pick('type') === 'Serial' ? 'Serial' : 'SSH',
+    type: normalizeType(pick('type')),
     host: pick('host'),
     port: pickNum('port', 22),
     user: pick('user'),
@@ -484,6 +509,9 @@ function syncFormToDraft(state) {
     dataBits: pickNum('dataBits', 8),
     parity: pick('parity') || 'none',
     stopBits: pick('stopBits') || '1',
+    adbPath: pick('adbPath'),
+    adbSerial: pick('adbSerial'),
+    adbTransport: pick('adbTransport'),
     connectTimeout: pickNum('connectTimeout', 10),
     commandTimeout: pickNum('commandTimeout', 30),
     tags: ('tags' in data ? String(data.tags) : (base.tags ?? []).join(', '))
@@ -510,17 +538,20 @@ function ensureDraft(state) {
 // switching SSH <-> Serial back and forth loses nothing, and leftovers would
 // make the backend's sameTarget miss and skip recording the test result.
 export function connectionPayload(connection) {
-  const serial = connection.type === 'Serial';
+  const type = normalizeType(connection.type);
+  const serial = type === 'Serial';
+  const adb = type === 'ADB';
+  const noSSH = serial || adb;
   const line = serialLineOf(connection);
-  return {
+  const payload = {
     id: connection.id ?? '',
     name: connection.name ?? '',
-    type: serial ? 'Serial' : 'SSH',
-    host: serial ? '' : (connection.host ?? ''),
+    type,
+    host: noSSH ? '' : (connection.host ?? ''),
     port: Number(connection.port) || 22,
-    user: serial ? '' : (connection.user ?? ''),
-    authMethod: connection.authMethod || AUTH_KEY,
-    credential: serial ? '' : (connection.credential ?? ''),
+    user: noSSH ? '' : (connection.user ?? ''),
+    authMethod: adb ? AUTH_KEY : (connection.authMethod || AUTH_KEY),
+    credential: noSSH ? '' : (connection.credential ?? ''),
     serialPort: serial ? (connection.serialPort ?? '') : '',
     baudRate: serial ? (Number(connection.baudRate) || 115200) : 0,
     dataBits: serial ? line.dataBits : 0,
@@ -530,8 +561,23 @@ export function connectionPayload(connection) {
     commandTimeout: Number(connection.commandTimeout) || 30,
     tags: [...(connection.tags ?? [])],
     description: connection.description ?? '',
-    mcpFirstTrust: serial ? false : Boolean(connection.mcpFirstTrust),
+    mcpFirstTrust: noSSH ? false : Boolean(connection.mcpFirstTrust),
   };
+  // adb fields are sent only for adb rows, so SSH / serial payloads stay
+  // exactly what they were before ADB existed.
+  if (adb) {
+    payload.adbPath = String(connection.adbPath ?? '').trim();
+    payload.adbSerial = String(connection.adbSerial ?? '').trim();
+    payload.adbTransport = String(connection.adbTransport ?? '').trim();
+  }
+  return payload;
+}
+
+// normalizeType maps a backend / form type to SSH, Serial or ADB.
+export function normalizeType(type) {
+  if (type === 'Serial') return 'Serial';
+  if (String(type ?? '').toUpperCase() === 'ADB') return 'ADB';
+  return 'SSH';
 }
 
 function resetTransient(editor) {
@@ -625,7 +671,7 @@ function visibleConnections(state) {
   const query = state.editor.filter.trim().toLowerCase();
   const connections = savedConnections(state);
   if (!query) return connections;
-  return connections.filter((connection) => [connection.name, connection.host, connection.user, connection.serialPort, ...(connection.tags ?? [])]
+  return connections.filter((connection) => [connection.name, connection.host, connection.user, connection.serialPort, connection.adbSerial, ...(connection.tags ?? [])]
     .some((value) => String(value ?? '').toLowerCase().includes(query)));
 }
 
@@ -644,12 +690,14 @@ function dirtyMark(t) {
 }
 
 function rowSubtitle(connection) {
+  if (connection.type === 'ADB') return escapeHtml(`adb ${connection.adbSerial || connection.adbTransport || '(auto)'}`);
   return connection.type === 'Serial'
     ? `${escapeHtml(connection.serialPort || '-')} @ ${escapeHtml(connection.baudRate || 115200)}`
     : `${escapeHtml(connection.host)}:${escapeHtml(connection.port)} / ${escapeHtml(connection.user)}`;
 }
 
 function typeBadge(connection) {
+  if (connection.type === 'ADB') return '<span class="badge text-bg-success me-1">ADB</span>';
   const isSerial = connection.type === 'Serial';
   return `<span class="badge ${isSerial ? 'text-bg-info' : 'text-bg-primary'} me-1">${isSerial ? 'Serial' : 'SSH'}</span>`;
 }
@@ -762,7 +810,8 @@ function renderActions(state, ctx) {
   const saveState = currentSaveState(state);
   const dirty = saveState !== 'saved';
   const code = connStateFor(ctx, connection?.id);
-  const canOpen = saveState === 'saved' && Boolean(connection?.id);
+  // adb connections have no terminal tab (phase8-adb.md §9).
+  const canOpen = saveState === 'saved' && Boolean(connection?.id) && connection?.type !== 'ADB';
   const canDisconnect = canDisconnectConn(ctx, connection?.id);
   const saveFirst = canOpen ? '' : escapeHtml(t('edit.saveFirst'));
   const notConnected = canDisconnect ? '' : escapeHtml(t('edit.notConnected'));
@@ -830,6 +879,9 @@ function renderForm(state, ctx) {
   const { t } = ctx;
   const connection = currentConnection(state);
   const isSerial = connection.type === 'Serial';
+  const isADB = connection.type === 'ADB';
+  const fields = isADB ? adbFields(state, t, connection) : (isSerial ? serialFields(state, ctx, connection) : sshFields(state, t, connection));
+  const callout = isADB ? t('edit.calloutADB') : (isSerial ? t('edit.calloutSerial') : t('edit.calloutSSH'));
   return `
     <form class="card card-outline card-primary h-100" id="connection-form" data-conn-id="${escapeHtml(connection.id)}" novalidate>
       <div class="card-header editor-header">
@@ -847,8 +899,8 @@ function renderForm(state, ctx) {
           ${inputCol(t('edit.name'), 'name', connection.name, 'text', undefined, state)}
           ${typeCol(t, connection.type)}
           ${isSerial ? serialDropsSSHNotice(state, t, connection) : ''}
-          ${isSerial ? serialFields(state, ctx, connection) : sshFields(state, t, connection)}
-          ${isSerial ? '' : hostKeyCol(t, connection)}
+          ${fields}
+          ${isSerial || isADB ? '' : hostKeyCol(t, connection)}
           ${inputCol(t('edit.tags'), 'tags', (connection.tags ?? []).join(', '), 'text', 'col-12')}
           <div class="col-12">
             <label class="form-label fw-bold">${escapeHtml(t('edit.description'))}</label>
@@ -856,7 +908,7 @@ function renderForm(state, ctx) {
           </div>
         </div>
         <div class="small mt-3" id="editor-last-test">${renderLastTest(state, ctx)}</div>
-        <div class="callout callout-info mt-3 mb-0">${escapeHtml(isSerial ? t('edit.calloutSerial') : t('edit.calloutSSH'))}</div>
+        <div class="callout callout-info mt-3 mb-0">${escapeHtml(callout)}</div>
         <div id="editor-test-result">${renderTestResult(state, ctx)}</div>
       </div>
       <div class="card-footer d-flex gap-2 flex-wrap editor-actions" id="editor-actions">${renderActions(state, ctx)}</div>
@@ -877,13 +929,14 @@ function inputCol(label, name, value, type = 'text', col = 'col-12 col-md-6', st
 }
 
 function typeCol(t, type) {
-  const value = type === 'Serial' ? 'Serial' : 'SSH';
+  const value = normalizeType(type);
   return `
     <div class="col-12 col-md-6">
       <label class="form-label fw-bold">${escapeHtml(t('edit.type'))}</label>
       <select class="form-select" name="type" data-action="edit-type">
         <option value="SSH" ${value === 'SSH' ? 'selected' : ''}>SSH</option>
         <option value="Serial" ${value === 'Serial' ? 'selected' : ''}>${escapeHtml(t('edit.typeSerial'))}</option>
+        <option value="ADB" ${value === 'ADB' ? 'selected' : ''}>${escapeHtml(t('edit.typeADB'))}</option>
       </select>
     </div>
   `;
@@ -1040,6 +1093,70 @@ function serialFields(state, ctx, connection) {
     </div>
     ${serialLineCols(state, ctx, connection)}
   `;
+}
+
+// adbFields: the device serial (with 検出 = ListADBDevices), the wireless
+// address and the adb path. Detected devices fill a datalist, so a serial can
+// still be typed for a device that is not attached right now.
+function adbFields(state, t, connection) {
+  const devices = state.editor.adbDevices ?? [];
+  const detected = state.editor.adbDetectMessage
+    ? `<div class="form-text" id="editor-adb-detect">${escapeHtml(state.editor.adbDetectMessage)}</div>`
+    : '';
+  return `
+    <div class="col-12 col-md-6">
+      <div class="d-flex justify-content-between align-items-center">
+        <label class="form-label fw-bold mb-0">${escapeHtml(t('edit.adbSerial'))}</label>
+        <button class="btn btn-link btn-sm p-0" type="button" data-action="edit-adb-detect">
+          <i class="bi bi-search me-1"></i>${escapeHtml(t('edit.adbDetect'))}
+        </button>
+      </div>
+      <input class="form-control${invalidClass(state, 'adbSerial')}" name="adbSerial" list="editor-adb-devices" type="text" value="${escapeHtml(connection.adbSerial ?? '')}" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
+      <datalist id="editor-adb-devices">
+        ${devices.map((d) => `<option value="${escapeHtml(d.serial)}">${escapeHtml([d.model, d.state].filter(Boolean).join(' '))}</option>`).join('')}
+      </datalist>
+      ${invalidFeedback(state, 'adbSerial')}
+      <div class="form-text">${escapeHtml(t('edit.adbSerialHelp'))}</div>
+      ${detected}
+    </div>
+    <div class="col-12 col-md-6">
+      <label class="form-label fw-bold">${escapeHtml(t('edit.adbTransport'))}</label>
+      <input class="form-control${invalidClass(state, 'adbTransport')}" name="adbTransport" type="text" value="${escapeHtml(connection.adbTransport ?? '')}" placeholder="192.168.1.20:5555" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
+      ${invalidFeedback(state, 'adbTransport')}
+      <div class="form-text">${escapeHtml(t('edit.adbTransportHelp'))}</div>
+    </div>
+    <div class="col-12 col-md-6">
+      <label class="form-label fw-bold">${escapeHtml(t('edit.adbPath'))}</label>
+      <input class="form-control${invalidClass(state, 'adbPath')}" name="adbPath" type="text" value="${escapeHtml(connection.adbPath ?? '')}" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
+      ${invalidFeedback(state, 'adbPath')}
+      <div class="form-text">${escapeHtml(t('edit.adbPathHelp'))}</div>
+    </div>
+    ${inputCol(t('edit.commandTimeout'), 'commandTimeout', connection.commandTimeout, 'number')}
+  `;
+}
+
+// detectADBDevices runs `adb devices -l` (ListADBDevices) with the form's
+// adb path and lists the devices under the serial field.
+async function detectADBDevices(ctx) {
+  const { state, t } = ctx;
+  const draft = ensureDraft(state);
+  let list;
+  try {
+    list = await ListADBDevices(String(draft?.adbPath ?? '').trim());
+  } catch (error) {
+    list = { ok: false, message: String(error?.message ?? error), devices: [] };
+  }
+  const devices = Array.isArray(list?.devices) ? list.devices : [];
+  state.editor.adbDevices = devices;
+  const names = devices.map((d) => [d.serial, d.model, d.state === 'device' ? '' : `[${d.state}]`].filter(Boolean).join(' '));
+  state.editor.adbDetectMessage = list?.ok
+    ? (names.length ? names.join(' / ') : t('edit.adbNoDevices'))
+    : String(list?.message ?? t('edit.adbNoDevices'));
+  // One attached device and no serial yet: bind to it.
+  if (draft && list?.ok && devices.length === 1 && !String(draft.adbSerial ?? '').trim()) {
+    draft.adbSerial = devices[0].serial;
+  }
+  ctx.renderPage();
 }
 
 // Updates the parts that depend on dirtiness without replacing the inputs, so
@@ -1769,6 +1886,9 @@ export async function handleEditorClick(event, ctx) {
       return true;
     case 'edit-rescan':
       await rescanSerialPorts(ctx);
+      return true;
+    case 'edit-adb-detect':
+      await detectADBDevices(ctx);
       return true;
     case 'edit-clear-password': {
       const draft = ensureDraft(ctx.state);

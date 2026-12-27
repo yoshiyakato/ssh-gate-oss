@@ -794,7 +794,8 @@ function syncNewTarget(connections) {
 // server filter the sub-tab row's 「＋新しいシェル」 opens shells instead.
 // term-new / term-new-select are still handled by handleTerminalClick/Change.
 export function renderTerminalNewShell(state, t) {
-  const connections = state?.data?.connections ?? [];
+  // adb connections have no terminal tab (phase8-adb.md §9).
+  const connections = (state?.data?.connections ?? []).filter((conn) => conn?.type !== 'ADB');
   syncNewTarget(connections);
   return `
       <div class="term-new">

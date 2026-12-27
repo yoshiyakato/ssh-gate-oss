@@ -124,7 +124,7 @@ func (a *App) readSecret(ctx context.Context, account string) (string, error) {
 // A missing or unreadable password is a *credentialError; an unreadable
 // passphrase is not (the dial then asks for it with needs_passphrase).
 func (a *App) resolveCredential(ctx context.Context, conn Connection) (Connection, error) {
-	if conn.connectionType() == "Serial" || conn.ID == "" {
+	if !conn.hasSSH() || conn.ID == "" {
 		return conn, nil
 	}
 	if credentialInKeyring(conn) {
@@ -220,7 +220,7 @@ func (a *App) UseCredentialForSession(id string, secret string) ActionResult {
 	if !ok {
 		return ActionResult{OK: false, Code: "not_found", Message: "接続先が見つかりません"}
 	}
-	if conn.connectionType() == "Serial" || !conn.usesPassword() {
+	if !conn.hasSSH() || !conn.usesPassword() {
 		return ActionResult{OK: false, Code: "not_password_auth", Message: "パスワード認証の接続先ではありません", ID: conn.ID}
 	}
 	if secret == "" {

@@ -348,3 +348,13 @@ describe('server filter re-exports', () => {
     expect(model.filterByServer(reqs, '', conns).map((r) => r.id)).toEqual(['R1', 'R2']);
   });
 });
+
+describe('editableSnapshot adb', () => {
+  it('compares the adb fields of adb rows only', () => {
+    const base = { id: 'D', name: 'tc52', type: 'ADB', adbSerial: 'X1', adbPath: '', adbTransport: '', host: 'ignored' };
+    expect(connectionDirtyState({ ...base }, base)).toBe('saved');
+    expect(connectionDirtyState({ ...base, adbSerial: 'X2' }, base)).toBe('modified');
+    expect(connectionDirtyState({ ...base, host: 'other' }, base)).toBe('saved');
+    expect(editableSnapshot(base).type).toBe('ADB');
+  });
+});

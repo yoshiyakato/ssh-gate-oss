@@ -70,6 +70,7 @@ var webCallable = map[string]callSpec{
 	"ListAgentTokens":           {},
 	"ListTerminalSessions":      {},
 	"ListSerialPorts":           {},
+	"ListADBDevices":            {},
 	"GetApprovalTarget":         {},
 	"GetHostKeyInfo":            {},
 	"PlaintextBackups":          {},

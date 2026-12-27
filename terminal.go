@@ -403,6 +403,11 @@ func (a *App) StartTerminal(id string, connID string, cols int, rows int) Action
 	if !ok {
 		return ActionResult{OK: false, Code: "not_found", Message: "対象の接続先が見つかりません", SessionID: id, ID: connID}
 	}
+	if conn.isADB() {
+		// phase8-adb.md §9: adb connections have no interactive tab (yet);
+		// they are operated through the approval queue only.
+		return ActionResult{OK: false, Code: "adb_not_interactive", Message: "adb の接続先ではターミナルを開けません（MCP の承認キュー経由で操作します）", SessionID: id, ID: connID}
+	}
 	if cols <= 0 || rows <= 0 {
 		cols, rows = 80, 24
 	}

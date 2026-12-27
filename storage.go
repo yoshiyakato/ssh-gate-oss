@@ -29,8 +29,11 @@ import (
 // (phase5-keychain.md); the passwords themselves move out of the credential
 // column in migrateCredentialsToKeyring, which needs a SecretStore and so
 // runs after openStore. v5 added the ai_session_* tables (REQ-016,
-// migrateAISessionTables; CREATE only, so it runs on every open).
-const schemaVersion = aiSessionSchemaVersion // 5: ai_session_* tables (REQ-016)
+// migrateAISessionTables; CREATE only, so it runs on every open). v6 added
+// connections.adb_path / adb_serial / adb_transport (phase8-adb.md §4); the
+// bump keeps an older build, which would read type 'ADB' as SSH, from
+// opening the database.
+const schemaVersion = adbSchemaVersion // 6: adb connections
 
 var errStoreUnavailable = errors.New("SQLiteストアが初期化されていないため保存できません")
 
@@ -426,6 +429,10 @@ func (s *Store) migrate() error {
 		// (0 = the connection's command timeout), so an approval after a
 		// restart still honours it (N11).
 		{"command_requests", "timeout_seconds", `ALTER TABLE command_requests ADD COLUMN timeout_seconds INTEGER NOT NULL DEFAULT 0`},
+		// v6: adb connections (phase8-adb.md §4).
+		{"connections", "adb_path", `ALTER TABLE connections ADD COLUMN adb_path TEXT NOT NULL DEFAULT ''`},
+		{"connections", "adb_serial", `ALTER TABLE connections ADD COLUMN adb_serial TEXT NOT NULL DEFAULT ''`},
+		{"connections", "adb_transport", `ALTER TABLE connections ADD COLUMN adb_transport TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, col := range columns {
 		if err := addColumnIfMissing(tx, col.table, col.name, col.ddl); err != nil {
@@ -676,14 +683,14 @@ func (s *Store) recoverInterruptedRequests() error {
 
 const connectionColumns = `id, name, type, host, port, user, auth_method, credential, serial_port, baud_rate,
 	data_bits, parity, stop_bits, connect_timeout, command_timeout, tags_json, description, last_test_result, last_test_at, last_test_message, mcp_first_trust,
-	credential_store`
+	credential_store, adb_path, adb_serial, adb_transport`
 
 // credentialInKeyring reports whether conn's password lives in the
 // SecretStore. In memory this is encoded without a new Connection field: a
 // password connection with an empty Credential and CredentialSet = true
 // (normalizeConnection clears CredentialSet, so the UI cannot set it).
 func credentialInKeyring(conn Connection) bool {
-	return conn.connectionType() != "Serial" && conn.usesPassword() && conn.Credential == "" && conn.CredentialSet
+	return conn.hasSSH() && conn.usesPassword() && conn.Credential == "" && conn.CredentialSet
 }
 
 func credentialStoreOf(conn Connection) string {
@@ -696,7 +703,7 @@ func credentialStoreOf(conn Connection) string {
 // keyPathOf is the key path whose passphrase may be saved, or "" when conn
 // does not use key auth.
 func keyPathOf(conn Connection) string {
-	if conn.connectionType() == "Serial" || conn.usesPassword() {
+	if !conn.hasSSH() || conn.usesPassword() {
 		return ""
 	}
 	return conn.Credential
@@ -717,13 +724,14 @@ func (s *Store) loadConnections() ([]Connection, error) {
 		var credStore string
 		if err := rows.Scan(&conn.ID, &conn.Name, &conn.Type, &conn.Host, &conn.Port, &conn.User, &conn.AuthMethod,
 			&conn.Credential, &conn.SerialPort, &conn.BaudRate, &conn.DataBits, &conn.Parity, &conn.StopBits, &conn.ConnectTimeout, &conn.CommandTimeout, &tagsJSON,
-			&conn.Description, &conn.LastTestResult, &conn.LastTestAt, &conn.LastTestMessage, &firstTrust, &credStore); err != nil {
+			&conn.Description, &conn.LastTestResult, &conn.LastTestAt, &conn.LastTestMessage, &firstTrust, &credStore,
+			&conn.AdbPath, &conn.AdbSerial, &conn.AdbTransport); err != nil {
 			return nil, err
 		}
 		conn.Type = conn.connectionType()
 		conn.MCPFirstTrust = firstTrust != 0
 		liftLegacySerialPort(&conn)
-		if credStore == credentialStoreKeyring && conn.usesPassword() && conn.Type != "Serial" {
+		if credStore == credentialStoreKeyring && conn.usesPassword() && conn.hasSSH() {
 			conn.Credential = ""
 			conn.CredentialSet = true
 		}
@@ -745,7 +753,7 @@ func (s *Store) insertConnection(conn Connection) error {
 		return err
 	}
 	credStore := credentialStoreOf(conn)
-	if s.denyPlaintextPasswords.Load() && conn.usesPassword() && conn.connectionType() != "Serial" && conn.Credential != "" {
+	if s.denyPlaintextPasswords.Load() && conn.usesPassword() && conn.hasSSH() && conn.Credential != "" {
 		return errPlaintextPassword
 	}
 	tx, err := s.db.Begin()
@@ -764,11 +772,11 @@ func insertConnectionTx(tx *sql.Tx, conn Connection, tagsJSON string, credStore 
 		INSERT INTO connections (
 			id, name, type, host, port, user, auth_method, credential, serial_port, baud_rate,
 			data_bits, parity, stop_bits, connect_timeout, command_timeout, tags_json, description, mcp_first_trust,
-			credential_store, status, last_checked, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?)`,
+			credential_store, adb_path, adb_serial, adb_transport, status, last_checked, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?)`,
 		conn.ID, conn.Name, conn.connectionType(), conn.Host, conn.Port, conn.User, conn.AuthMethod, conn.Credential,
 		conn.SerialPort, conn.BaudRate, conn.DataBits, conn.Parity, conn.StopBits, conn.ConnectTimeout, conn.CommandTimeout, tagsJSON, conn.Description,
-		boolInt(conn.MCPFirstTrust), credStore, nowRFC3339(),
+		boolInt(conn.MCPFirstTrust), credStore, conn.AdbPath, conn.AdbSerial, conn.AdbTransport, nowRFC3339(),
 	); err != nil {
 		return err
 	}
@@ -810,7 +818,7 @@ func (st storedSecretState) obsoleteAccounts(id string, next *Connection) []stri
 	}
 	if st.passphraseSaved {
 		prevPath := ""
-		if st.connType != "Serial" && !strings.Contains(st.authMethod, "パスワード") {
+		if (Connection{Type: st.connType}).hasSSH() && !strings.Contains(st.authMethod, "パスワード") {
 			prevPath = st.credential
 		}
 		if next == nil || prevPath == "" || keyPathOf(*next) != prevPath {
@@ -854,7 +862,7 @@ func (s *Store) updateConnection(conn Connection) (bool, error) {
 		return false, err
 	}
 	credStore := credentialStoreOf(conn)
-	if s.denyPlaintextPasswords.Load() && conn.usesPassword() && conn.connectionType() != "Serial" && conn.Credential != "" &&
+	if s.denyPlaintextPasswords.Load() && conn.usesPassword() && conn.hasSSH() && conn.Credential != "" &&
 		!(prev.credentialStore == credentialStoreDB && prev.credential == conn.Credential) {
 		// Only an unchanged legacy value (not yet migrated) may stay.
 		return false, errPlaintextPassword
@@ -870,12 +878,13 @@ func (s *Store) updateConnection(conn Connection) (bool, error) {
 		UPDATE connections SET
 			name = ?, type = ?, host = ?, port = ?, user = ?, auth_method = ?, credential = ?,
 			serial_port = ?, baud_rate = ?, data_bits = ?, parity = ?, stop_bits = ?, connect_timeout = ?, command_timeout = ?, tags_json = ?,
-			description = ?, mcp_first_trust = ?, credential_store = ?, passphrase_saved = ?, updated_at = ?
+			description = ?, mcp_first_trust = ?, credential_store = ?, passphrase_saved = ?,
+			adb_path = ?, adb_serial = ?, adb_transport = ?, updated_at = ?
 		WHERE id = ?`,
 		conn.Name, conn.connectionType(), conn.Host, conn.Port, conn.User, conn.AuthMethod, conn.Credential,
 		conn.SerialPort, conn.BaudRate, conn.DataBits, conn.Parity, conn.StopBits, conn.ConnectTimeout,
 		conn.CommandTimeout, string(tagsJSON), conn.Description, boolInt(conn.MCPFirstTrust), credStore, boolInt(keepPassphrase),
-		nowRFC3339(), conn.ID,
+		conn.AdbPath, conn.AdbSerial, conn.AdbTransport, nowRFC3339(), conn.ID,
 	)
 	if err != nil {
 		return false, err

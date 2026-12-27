@@ -13,6 +13,10 @@ import (
 // is the backstop for helpers that forget to call it, so a test run can never
 // touch the developer's real app data.
 func TestMain(m *testing.M) {
+	// The adb tests run this binary as their fake adb (adb_fake_test.go).
+	if os.Getenv(fakeADBEnv) != "" {
+		os.Exit(runFakeADB(os.Args[1:], os.Stdout, os.Stderr))
+	}
 	root, err := os.MkdirTemp("", "ssh-gete-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "create test root:", err)

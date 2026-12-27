@@ -2,6 +2,14 @@
 
 版は `Ver.年月日-その日の通し番号` です。2026-10-31 より前の版は、`main` へ取り込んだコミットの日付から割り当てました。
 
+## 未リリース
+
+- Android 端末（adb）の接続先を追加（`docs/spec/phase8-adb.md`）。`execute_command` は `adb -s <シリアル> shell` になり、`adb_install` / `adb_uninstall` / `adb_push` / `adb_pull` / `adb_screencap` / `adb_logcat` / `adb_fetch_artifact` / `adb_devices` を追加。すべて既存の承認キュー・リスク判定・監査を通る（`adb_devices` と `adb_fetch_artifact` は端末を操作しないので承認なし）
+- 複数台の同時接続に対応。接続先ごとに端末のシリアルを結び付け、未設定で2台以上なら `adb_device_ambiguous` で止める
+- adb の自動検出（PATH → Homebrew → /usr/local → Android SDK）。macOS の GUI 版でも見つかる
+- 接続先の編集画面に種別「ADB」と「検出」ボタン（`adb devices -l`）を追加
+- データベースを v6 に更新（`connections` に `adb_path` / `adb_serial` / `adb_transport`）。v6 の DB は以前の版では開けません
+
 ## Ver.20261102-01（v1.03）
 
 - 画面左下にバージョンが表示されない不具合を修正
