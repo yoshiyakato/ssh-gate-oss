@@ -48,6 +48,7 @@ mcp:                              # 省略したキーは DB の値を使う
   requestTimeout: 30
   maxOutputKB: 256
   maxBodyKB: 256
+  maxApprovalHours: 168           # エージェントが選べる承認待ちの期限（approval_ttl）の上限。1〜720 時間
 
 policy:
   strictHostKey: true

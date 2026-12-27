@@ -242,6 +242,9 @@ type CommandRequest struct {
 	// (REQ-016). Memory only: filled from ai_session_lines at startup.
 	SessionID  string `json:"sessionId,omitempty"`
 	SessionSeq int    `json:"sessionSeq,omitempty"`
+	// ResubmittedFrom is the request this one was resubmitted from
+	// (resubmit_request, u05); empty for an ordinary request.
+	ResubmittedFrom string `json:"resubmittedFrom,omitempty"`
 }
 
 // AgentPolicy is an approval-bypass grant. It only takes effect for requests
@@ -299,37 +302,40 @@ func (c mcpCaller) mayBypassAs(agentName string) bool {
 }
 
 type MCPSettings struct {
-	Enabled                bool     `json:"enabled"`
-	ListenAddress          string   `json:"listenAddress"`
-	Port                   int      `json:"port"`
-	Transport              string   `json:"transport"`
-	BaseURL                string   `json:"baseURL"`
-	MCPPath                string   `json:"mcpPath"`
-	HealthPath             string   `json:"healthPath"`
-	AuditPath              string   `json:"auditPath"`
-	BearerEnabled          bool     `json:"bearerEnabled"`
-	TokenName              string   `json:"tokenName"`
-	TokenInput             string   `json:"tokenInput,omitempty"`
-	TokenPreview           string   `json:"tokenPreview"`
-	TokenConfigured        bool     `json:"tokenConfigured"`
-	TokenFromEnv           bool     `json:"tokenFromEnv"`
-	AllowedOrigins         []string `json:"allowedOrigins"`
-	TLSMode                string   `json:"tlsMode"`
-	ProxyMode              string   `json:"proxyMode"`
-	MaxBodyKB              int      `json:"maxBodyKB"`
-	MaxOutputKB            int      `json:"maxOutputKB"`
-	RequestTimeout         int      `json:"requestTimeout"`
-	DefaultConnectTimeout  int      `json:"defaultConnectTimeout"`
-	DefaultCommandTimeout  int      `json:"defaultCommandTimeout"`
-	StrictHostKey          bool     `json:"strictHostKey"`
-	AutoExecuteLowRisk     bool     `json:"autoExecuteLowRisk"`
-	RequireApprovalSudo    bool     `json:"requireApprovalSudo"`
-	RequireApprovalProd    bool     `json:"requireApprovalProd"`
-	RequireApprovalWriteOp bool     `json:"requireApprovalWriteOp"`
-	ConfigPath             string   `json:"configPath"`
-	Status                 string   `json:"status"`
-	LastError              string   `json:"lastError"`
-	ConnectedAgents        int      `json:"connectedAgents"`
+	Enabled               bool     `json:"enabled"`
+	ListenAddress         string   `json:"listenAddress"`
+	Port                  int      `json:"port"`
+	Transport             string   `json:"transport"`
+	BaseURL               string   `json:"baseURL"`
+	MCPPath               string   `json:"mcpPath"`
+	HealthPath            string   `json:"healthPath"`
+	AuditPath             string   `json:"auditPath"`
+	BearerEnabled         bool     `json:"bearerEnabled"`
+	TokenName             string   `json:"tokenName"`
+	TokenInput            string   `json:"tokenInput,omitempty"`
+	TokenPreview          string   `json:"tokenPreview"`
+	TokenConfigured       bool     `json:"tokenConfigured"`
+	TokenFromEnv          bool     `json:"tokenFromEnv"`
+	AllowedOrigins        []string `json:"allowedOrigins"`
+	TLSMode               string   `json:"tlsMode"`
+	ProxyMode             string   `json:"proxyMode"`
+	MaxBodyKB             int      `json:"maxBodyKB"`
+	MaxOutputKB           int      `json:"maxOutputKB"`
+	RequestTimeout        int      `json:"requestTimeout"`
+	DefaultConnectTimeout int      `json:"defaultConnectTimeout"`
+	DefaultCommandTimeout int      `json:"defaultCommandTimeout"`
+	// MaxApprovalHours caps the approval_ttl an agent may ask for (u05;
+	// 1-720, default 168 = 7 days).
+	MaxApprovalHours       int    `json:"maxApprovalHours"`
+	StrictHostKey          bool   `json:"strictHostKey"`
+	AutoExecuteLowRisk     bool   `json:"autoExecuteLowRisk"`
+	RequireApprovalSudo    bool   `json:"requireApprovalSudo"`
+	RequireApprovalProd    bool   `json:"requireApprovalProd"`
+	RequireApprovalWriteOp bool   `json:"requireApprovalWriteOp"`
+	ConfigPath             string `json:"configPath"`
+	Status                 string `json:"status"`
+	LastError              string `json:"lastError"`
+	ConnectedAgents        int    `json:"connectedAgents"`
 	// Derived, never persisted: where agents should connect.
 	LocalURL      string `json:"localURL"`
 	LANAddress    string `json:"lanAddress"`
@@ -2372,6 +2378,7 @@ func defaultMCPSettings(path string) MCPSettings {
 		RequestTimeout:         30,
 		DefaultConnectTimeout:  10,
 		DefaultCommandTimeout:  30,
+		MaxApprovalHours:       defaultMaxApprovalHours,
 		StrictHostKey:          false,
 		AutoExecuteLowRisk:     false,
 		RequireApprovalSudo:    true,
@@ -2423,6 +2430,7 @@ func sanitizeMCPSettings(settings MCPSettings, token string, status string, last
 	if settings.DefaultCommandTimeout <= 0 {
 		settings.DefaultCommandTimeout = 30
 	}
+	settings.MaxApprovalHours = normalizeMaxApprovalHours(settings.MaxApprovalHours)
 	// BaseURL is an explicit override (e.g. behind a reverse proxy). Earlier
 	// versions stored the auto-derived value, which then went stale when the
 	// listen address changed.

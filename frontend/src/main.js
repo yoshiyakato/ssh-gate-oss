@@ -54,8 +54,11 @@ import {
 } from './terminal-tabs.js';
 import {
   createApprovalsState,
+  expiringRequests,
+  expiryNoticeText,
   handleApprovalsClick,
   handleApprovalsInput,
+  newlyExpiring,
   renderCommandsPage,
   selectedCommandRequest,
 } from './approvals.js';
@@ -371,7 +374,9 @@ function renderNav() {
   const root = document.getElementById('sidebar-nav');
   if (!root) return;
   const waitCount = (state.data.requests ?? []).filter((request) => request.status === 'pending').length;
-  const html = navHtml(state.active, t, { commands: waitCount });
+  // The badge turns red while a request is close to its deadline (u05).
+  const expiring = expiringRequests(state.data.requests).length > 0;
+  const html = navHtml(state.active, t, { commands: waitCount }, expiring ? { commands: 'danger' } : {});
   if (html === lastNavHtml) return;
   lastNavHtml = html;
   root.innerHTML = html;
@@ -763,6 +768,7 @@ async function fetchData({ silent = false } = {}) {
   const protectSettings = state.active === 'settings' && state.dirty.settings;
   state.data.connections = next.connections ?? [];
   state.data.requests = next.requests ?? [];
+  notifyExpiring(state.data.requests);
   state.data.agentPolicies = next.agentPolicies ?? [];
   state.data.agentTokens = next.agentTokens ?? [];
   state.data.mcp = next.mcp ?? {};
@@ -807,6 +813,25 @@ function refreshData(options = {}) {
   const run = refreshChain.then(() => fetchData(options)).finally(() => { refreshesQueued -= 1; });
   refreshChain = run.catch(() => {});
   return run;
+}
+
+// notifyExpiring announces each pending request once when it gets close to
+// its approval deadline (u05): a warning toast in the app (GUI and Web), and
+// a desktop notification when the browser has granted that permission.
+const expiryNotified = new Set();
+function notifyExpiring(requests) {
+  const fresh = newlyExpiring(requests, expiryNotified);
+  if (!fresh.length) return;
+  const text = expiryNoticeText(fresh, t);
+  showToast(text, { variant: 'warning' });
+  try {
+    const N = window.Notification;
+    if (!N) return;
+    if (N.permission === 'granted') new N(t('appr.expiry.notifyTitle'), { body: text });
+    else if (N.permission === 'default') N.requestPermission?.()?.catch?.(() => {});
+  } catch {
+    // Desktop notifications are best effort (the WebView may not have them).
+  }
 }
 
 // The periodic poll never stacks behind another request.
@@ -952,6 +977,7 @@ function renderSettings() {
               ${inputCol(t('mcp.requestTimeout'), 'requestTimeout', mcp.requestTimeout, 'number')}
               ${inputCol(t('mcp.defaultConnectTimeout'), 'defaultConnectTimeout', mcp.defaultConnectTimeout, 'number')}
               ${inputCol(t('mcp.defaultCommandTimeout'), 'defaultCommandTimeout', mcp.defaultCommandTimeout, 'number')}
+              ${inputCol(t('mcp.maxApprovalHours'), 'maxApprovalHours', mcp.maxApprovalHours ?? 168, 'number')}
               ${checkCol(t('mcp.strictHostKey'), 'strictHostKey', mcp.strictHostKey)}
               ${checkCol(t('mcp.requireApprovalSudo'), 'requireApprovalSudo', mcp.requireApprovalSudo)}
               ${checkCol(t('mcp.requireApprovalProd'), 'requireApprovalProd', mcp.requireApprovalProd)}
@@ -1121,6 +1147,7 @@ function collectMCPForm() {
     requestTimeout: Number(field(data, 'requestTimeout', 30)),
     defaultConnectTimeout: Number(field(data, 'defaultConnectTimeout', 10)),
     defaultCommandTimeout: Number(field(data, 'defaultCommandTimeout', 30)),
+    maxApprovalHours: Number(field(data, 'maxApprovalHours', 168)),
     strictHostKey: checked('strictHostKey'),
     autoExecuteLowRisk: false,
     requireApprovalSudo: checked('requireApprovalSudo'),

@@ -676,6 +676,17 @@ func (a *App) queueCommandWithTimeout(conn Connection, command string, reason st
 	return req, a.recordCommandRequest(req)
 }
 
+// queueCommandWithTTL is queueCommandWithTimeout with an approval deadline
+// of ttl from now (u05; ttl <= 0 keeps pendingRequestTTL). The deadline is
+// set before the request is published.
+func (a *App) queueCommandWithTTL(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int, ttl time.Duration) (CommandRequest, error) {
+	req := newCommandRequest(conn, command, reason, requestedBy, risk, statePending)
+	req.ClientRequestID = clientRequestID
+	setRequestTimeout(&req, timeoutSeconds)
+	setApprovalTTL(&req, ttl)
+	return req, a.recordCommandRequest(req)
+}
+
 // setRequestTimeout attaches the agent's timeout_seconds (capped at 3600;
 // <= 0 = the connection's command timeout) to a request before it is
 // recorded. It is stored in command_requests.timeout_seconds, so it survives
@@ -915,6 +926,11 @@ func (a *App) findRequestByClientID(agentName string, clientRequestID string) (C
 	for _, req := range a.requests {
 		if req.RequestedBy != agentName || req.ClientRequestID != clientRequestID {
 			continue
+		}
+		// A request still waiting for approval keeps its key past 24 hours
+		// (approval_ttl can be up to MaxApprovalHours, u05).
+		if req.Status == statePending && time.Now().Before(requestExpiresAt(req)) {
+			return req, true
 		}
 		if millis, err := parseRequestIDMillis(req.ID); err == nil && millis >= cutoff {
 			return req, true

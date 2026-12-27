@@ -101,6 +101,8 @@ type MCPConfig struct {
 	RequestTimeout *int      `yaml:"requestTimeout" json:"requestTimeout,omitempty"`
 	MaxOutputKB    *int      `yaml:"maxOutputKB" json:"maxOutputKB,omitempty"`
 	MaxBodyKB      *int      `yaml:"maxBodyKB" json:"maxBodyKB,omitempty"`
+	// MaxApprovalHours caps the approval_ttl agents may ask for (u05, 1-720).
+	MaxApprovalHours *int `yaml:"maxApprovalHours" json:"maxApprovalHours,omitempty"`
 	// TokenEnv names the variable holding the Bearer token. It is copied to
 	// SSH_GETE_TOKEN before NewApp (applyConfigEnv) and never stored.
 	TokenEnv string `yaml:"tokenEnv" json:"-"`
@@ -348,6 +350,9 @@ func (c *FileConfig) validate() error {
 			if v != nil && *v <= 0 {
 				add("mcp.%s は 1 以上です（%d）", name, *v)
 			}
+		}
+		if v := m.MaxApprovalHours; v != nil && (*v < 1 || *v > maxMaxApprovalHours) {
+			add("mcp.maxApprovalHours は 1〜%d です（%d）", maxMaxApprovalHours, *v)
 		}
 		if m.AllowedOrigins != nil {
 			for _, o := range *m.AllowedOrigins {
@@ -1039,6 +1044,7 @@ func (m *MCPConfig) overlay(s *MCPSettings, skipListen bool) []string {
 	setInt("requestTimeout", &s.RequestTimeout, m.RequestTimeout)
 	setInt("maxOutputKB", &s.MaxOutputKB, m.MaxOutputKB)
 	setInt("maxBodyKB", &s.MaxBodyKB, m.MaxBodyKB)
+	setInt("maxApprovalHours", &s.MaxApprovalHours, m.MaxApprovalHours)
 	return changed
 }
 

@@ -78,11 +78,15 @@ go test ./...   # バックエンドのテスト
 | ツール | 役割 |
 |---|---|
 | `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別） |
-| `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可） |
+| `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可）。`approval_ttl`（`1h` / `8h` / `24h` / `7d` など）で承認待ちの期限を選べる |
 | `request_command_execution` | 同上 |
+| `get_request_status` | 要求の状態と結果を取得（待ち合わせ可）。期限切れは `state=expired`・`expired=true` |
+| `resubmit_request` | 期限切れなどの要求を、同じ中身の新しい要求として出し直す（新旧の `request_id` を返す） |
 | `get_command_history` | 承認キューと履歴を取得 |
 
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
+
+> 承認待ちの期限は既定 24 時間です。エージェントが選べる上限は「MCP待受設定」の「承認待ち期限の上限（時間）」（既定 168 時間 = 7 日、headless は `mcp.maxApprovalHours`）で決めます。期限の近い要求は承認キューで赤く強調され、期限が近づくと画面に通知が出ます。
 
 ---
 

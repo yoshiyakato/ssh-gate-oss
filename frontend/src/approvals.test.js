@@ -59,6 +59,11 @@ import {
   handleApprovalsClick,
   handleApprovalsInput,
   renderCommandsPage,
+  expiryInfo,
+  expiringRequests,
+  expiryNoticeText,
+  formatRemaining,
+  newlyExpiring,
 } from './approvals.js';
 
 const I18N = mergeI18n(BASE_I18N, MODEL_I18N, APPROVALS_I18N);
@@ -651,5 +656,90 @@ describe('AI session lines (phase7 §3.7, §8.2)', () => {
     await render();
     expect(root.querySelector('#approval-command').hasAttribute('readonly')).toBe(false);
     expect(ctx.mountAILineContext).not.toHaveBeenCalled();
+  });
+});
+
+// u05: approval deadline highlight, notification and the resubmit link.
+describe('approval deadline (u05)', () => {
+  const NOW = Date.parse('2026-10-27T20:00:00Z');
+  const at = (iso) => ({ requestedAt: '2026-10-27T10:00:00Z', expiresAt: iso });
+
+  it('marks a pending request soon once a quarter of its time (max 6h) is left', () => {
+    // 24h request: soon within 6h.
+    const day = (from, to) => ({ requestedAt: from, expiresAt: to });
+    expect(expiryInfo(request('a', day('2026-10-27T03:00:00Z', '2026-10-28T03:00:00Z')), NOW).soon).toBe(false);
+    expect(expiryInfo(request('a', day('2026-10-27T00:00:00Z', '2026-10-28T00:00:00Z')), NOW).soon).toBe(true);
+    // 7d request: still capped at 6h.
+    const week = { requestedAt: '2026-10-27T10:00:00Z', expiresAt: '2026-10-28T03:00:00Z' };
+    expect(expiryInfo(request('b', { ...week, requestedAt: '2026-10-21T03:00:00Z' }), NOW).soon).toBe(false);
+    // 1h request: soon in its last 15 minutes.
+    const hour = { requestedAt: '2026-10-27T19:10:00Z', expiresAt: '2026-10-27T20:10:00Z' };
+    expect(expiryInfo(request('c', hour), NOW).soon).toBe(true);
+    expect(expiryInfo(request('c', hour), NOW - 10 * 60000).soon).toBe(false);
+    // Overdue, other states and missing deadlines.
+    expect(expiryInfo(request('d', at('2026-10-27T19:00:00Z')), NOW)).toMatchObject({ soon: true, overdue: true });
+    expect(expiryInfo(request('e', { ...at('2026-10-27T21:00:00Z'), status: 'expired' }), NOW)).toBeNull();
+    expect(expiryInfo(request('f'), NOW)).toBeNull();
+  });
+
+  it('formats the time left', () => {
+    const t = tFor('ja');
+    expect(formatRemaining(90 * 60000, t)).toBe('1時間 30分');
+    expect(formatRemaining(2 * 86400000 + 3 * 3600000, t)).toBe('2日 3時間');
+    expect(formatRemaining(0, t)).toBe('0分');
+    expect(formatRemaining(5 * 3600000, tFor('en'))).toBe('5h');
+  });
+
+  it('announces each request once when it gets close', () => {
+    const notified = new Set();
+    const soon = request('s', at('2026-10-27T21:00:00Z'));
+    const later = request('l', at('2026-10-28T10:00:00Z'));
+    expect(newlyExpiring([soon, later], notified, NOW).map((r) => r.id)).toEqual(['s']);
+    expect(newlyExpiring([soon, later], notified, NOW)).toEqual([]);
+    // Once it is no longer pending, it is forgotten.
+    expect(newlyExpiring([{ ...soon, status: 'expired' }, later], notified, NOW)).toEqual([]);
+    expect(notified.has('s')).toBe(false);
+    expect(expiryNoticeText([soon], tFor('ja'), NOW)).toContain('s の承認期限が近づいています（あと 1時間・web-01）');
+    expect(expiringRequests([soon, later], NOW).map((r) => r.id)).toEqual(['s']);
+  });
+
+  it('highlights a request close to its deadline in the queue and the detail', async () => {
+    const realNow = Date.now();
+    makeCtx('ja');
+    const soonExp = new Date(realNow + 10 * 60000).toISOString();
+    const farExp = new Date(realNow + 20 * 3600000).toISOString();
+    const reqAt = new Date(realNow - 3600000).toISOString();
+    state.data.requests = [
+      request('soon', { requestedAt: reqAt, expiresAt: soonExp }),
+      request('far', { requestedAt: reqAt, expiresAt: farExp }),
+    ];
+    state.selectedRequestId = 'soon';
+    await render();
+    expect(root.querySelector('.approvals-expiring').textContent).toContain('承認期限が近い要求が 1 件あります');
+    const rows = [...root.querySelectorAll('[data-select-request].list-group-item')];
+    expect(rows.find((r) => r.dataset.selectRequest === 'soon').classList.contains('approval-row-expiring')).toBe(true);
+    expect(rows.find((r) => r.dataset.selectRequest === 'far').classList.contains('approval-row-expiring')).toBe(false);
+    expect(rows.find((r) => r.dataset.selectRequest === 'far').querySelector('.approval-expiry').textContent).toContain('承認期限');
+    expect(root.querySelector('.card-body .approval-expiry-soon').textContent).toContain('期限間近');
+  });
+
+  it('shows where a resubmitted request came from and what an expired one became', async () => {
+    makeCtx('en');
+    state.data.requests = [
+      request('new', { resubmittedFrom: 'old', expiresAt: '2099-01-01T00:00:00Z' }),
+      request('old', { status: 'expired' }),
+      request('lone', { status: 'expired' }),
+    ];
+    state.selectedRequestId = 'old';
+    await render();
+    const link = root.querySelector('.approval-resubmitted-as [data-select-request]');
+    expect(link.dataset.selectRequest).toBe('new');
+    expect(link.textContent).toBe('Resubmitted as new');
+    state.selectedRequestId = 'new';
+    await render();
+    expect(root.querySelector('.approval-resubmitted-from').textContent).toContain('Resubmitted from old');
+    state.selectedRequestId = 'lone';
+    await render();
+    expect(root.querySelector('.approval-expired-hint').textContent).toContain('resubmit_request');
   });
 });

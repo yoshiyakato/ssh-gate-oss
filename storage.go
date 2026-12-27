@@ -426,6 +426,9 @@ func (s *Store) migrate() error {
 		// (0 = the connection's command timeout), so an approval after a
 		// restart still honours it (N11).
 		{"command_requests", "timeout_seconds", `ALTER TABLE command_requests ADD COLUMN timeout_seconds INTEGER NOT NULL DEFAULT 0`},
+		// resubmitted_from links a request made by resubmit_request to the
+		// one it replays (u05).
+		{"command_requests", "resubmitted_from", `ALTER TABLE command_requests ADD COLUMN resubmitted_from TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, col := range columns {
 		if err := addColumnIfMissing(tx, col.table, col.name, col.ddl); err != nil {
@@ -1063,7 +1066,7 @@ func (s *Store) importLegacyData(conns []Connection, settings *MCPSettings, toke
 
 const requestColumns = `id, connection_id, host, user, command, executed_command, reason, requested_by, requested_at,
 	risk, approved_risk, status, stdout, stderr, duration, decided_by, decided_at, finished_at, exit_code, error_kind,
-	client_request_id, expires_at, target_fp, timeout_seconds`
+	client_request_id, expires_at, target_fp, timeout_seconds, resubmitted_from`
 
 func scanRequest(scanner interface{ Scan(...any) error }) (CommandRequest, error) {
 	var req CommandRequest
@@ -1071,7 +1074,7 @@ func scanRequest(scanner interface{ Scan(...any) error }) (CommandRequest, error
 	err := scanner.Scan(&req.ID, &req.ConnectionID, &req.Host, &req.User, &req.Command, &req.ExecutedCommand,
 		&req.Reason, &req.RequestedBy, &req.RequestedAt, &req.Risk, &req.ApprovedRisk, &req.Status, &req.Stdout,
 		&req.Stderr, &req.Duration, &req.DecidedBy, &req.DecidedAt, &req.FinishedAt, &exitCode, &req.ErrorKind,
-		&req.ClientRequestID, &req.ExpiresAt, &req.TargetFP, &req.TimeoutSeconds)
+		&req.ClientRequestID, &req.ExpiresAt, &req.TargetFP, &req.TimeoutSeconds, &req.ResubmittedFrom)
 	if exitCode.Valid {
 		code := int(exitCode.Int64)
 		req.ExitCode = &code
@@ -1122,12 +1125,13 @@ func execInsertCommandRequest(db interface {
 		INSERT INTO command_requests (
 			id, connection_id, host, user, command, executed_command, reason, requested_by, requested_at,
 			risk, approved_risk, status, stdout, stderr, duration, decided_by, decided_at, finished_at,
-			exit_code, error_kind, client_request_id, expires_at, target_fp, timeout_seconds, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			exit_code, error_kind, client_request_id, expires_at, target_fp, timeout_seconds, resubmitted_from,
+			created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		req.ID, req.ConnectionID, req.Host, req.User, req.Command, req.ExecutedCommand, req.Reason, req.RequestedBy,
 		req.RequestedAt, req.Risk, req.ApprovedRisk, req.Status, req.Stdout, req.Stderr, req.Duration, req.DecidedBy,
 		req.DecidedAt, req.FinishedAt, nullableInt(req.ExitCode), req.ErrorKind, req.ClientRequestID, req.ExpiresAt, req.TargetFP,
-		req.TimeoutSeconds, createdAt, nowRFC3339(),
+		req.TimeoutSeconds, req.ResubmittedFrom, createdAt, nowRFC3339(),
 	)
 	return err
 }
@@ -1545,12 +1549,35 @@ func (s *Store) loadRequestByClientID(agentName string, clientRequestID string, 
 	req, err := scanRequest(s.db.QueryRow(requestByClientIDQuery,
 		agentName, clientRequestID, now.Add(-clientRequestIDWindow).UnixMilli()))
 	if errors.Is(err, sql.ErrNoRows) {
-		return CommandRequest{}, false, nil
+		return s.loadLivePendingByClientID(agentName, clientRequestID, now)
 	}
 	if err != nil {
 		return CommandRequest{}, false, err
 	}
 	return req, true, nil
+}
+
+// loadLivePendingByClientID finds an older request with the key that is
+// still waiting for approval and not past its deadline: approval_ttl can
+// exceed the 24-hour window (u05), and a retry must not queue a copy.
+func (s *Store) loadLivePendingByClientID(agentName string, clientRequestID string, now time.Time) (CommandRequest, bool, error) {
+	rows, err := s.db.Query(`SELECT `+requestColumns+` FROM command_requests
+		WHERE requested_by = ? AND client_request_id = ? AND status = ? AND deleted_at = 0
+		ORDER BY created_at DESC`, agentName, clientRequestID, statePending)
+	if err != nil {
+		return CommandRequest{}, false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		req, err := scanRequest(rows)
+		if err != nil {
+			return CommandRequest{}, false, err
+		}
+		if now.Before(requestExpiresAt(req)) {
+			return req, true, nil
+		}
+	}
+	return CommandRequest{}, false, rows.Err()
 }
 
 // loadCommandRequest returns one request by ID, including its output. A
