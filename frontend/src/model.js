@@ -42,6 +42,8 @@ export const MODEL_I18N = {
     'state.req.auto_running': '自動実行中',
     'state.req.auto_succeeded': '自動実行済み',
     'state.req.auto_failed': '自動実行失敗',
+    'state.req.exited': '完了（終了コード {code}）',
+    'state.req.auto_exited': '自動実行済み（終了コード {code}）',
   },
   en: {
     'state.save.saved': 'Saved',
@@ -69,6 +71,8 @@ export const MODEL_I18N = {
     'state.req.auto_running': 'Auto-running',
     'state.req.auto_succeeded': 'Auto-completed',
     'state.req.auto_failed': 'Auto-failed',
+    'state.req.exited': 'Completed (exit {code})',
+    'state.req.auto_exited': 'Auto-completed (exit {code})',
   },
 };
 

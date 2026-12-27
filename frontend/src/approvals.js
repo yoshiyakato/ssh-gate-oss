@@ -694,8 +694,25 @@ function icon(name, extra = '') {
   return el('i', { class: `bi ${name}${extra ? ` ${extra}` : ''}`, 'aria-hidden': 'true' });
 }
 
-function statusBadge(status, t) {
-  return el('span', { class: `badge ${requestStatusClass(status)}`, text: requestStatusLabel(status, t) });
+// exitedNonzero (u06): the command ran to the end and exited non-zero. That
+// is the command's result, not a gate failure, so it is not shown as failed.
+export function exitedNonzero(request) {
+  return (request?.status === 'failed' || request?.status === 'auto_failed')
+    && request?.errorKind === 'exit_nonzero';
+}
+
+// requestBadge is the status badge of a request: label and class.
+export function requestBadge(request, t) {
+  if (exitedNonzero(request)) {
+    const key = request.status === 'auto_failed' ? 'state.req.auto_exited' : 'state.req.exited';
+    return { label: t(key, { code: request.exitCode ?? '?' }), cls: 'text-bg-secondary' };
+  }
+  return { label: requestStatusLabel(request?.status, t), cls: requestStatusClass(request?.status) };
+}
+
+function statusBadge(request, t) {
+  const badge = requestBadge(request, t);
+  return el('span', { class: `badge ${badge.cls}`, text: badge.label });
 }
 
 function unknownBadge(t) {
@@ -783,7 +800,7 @@ export function requestRow(request, selectedId, { unknown = false, t, now = Date
       el('small', {},
         unknown ? unknownBadge(t) : null,
         markedText(`${request.host || '-'} / ${request.requestedBy || t('cmd.unknownAgent')} / ${formatTimestamp(request.requestedAt)}`))),
-    statusBadge(request.status, t)),
+    statusBadge(request, t)),
   el('code', { class: 'd-block mt-2 small text-truncate', dir: 'ltr', style: LTR_STYLE }, markedPreview(request.command)),
   request.status === 'pending' && request.riskReasons?.length
     ? el('small', { class: 'd-block text-truncate request-risk-reason' }, markedText(`risk ${request.risk ?? ''}: ${request.riskReasons[0]}`))
@@ -810,7 +827,7 @@ export function historyTable(requests, selectedId, unknownIds, t) {
     markedText(request.host || '-'),
     el('br'),
     el('small', { class: 'text-secondary' }, markedText(request.requestedBy || t('cmd.unknownAgent')))),
-  el('td', {}, statusBadge(request.status, t)),
+  el('td', {}, statusBadge(request, t)),
   el('td', {}, el('code', { dir: 'ltr', style: LTR_STYLE }, markedPreview(request.executedCommand || request.command))),
   el('td', {}, markedText(request.reason || '-', { newline: true })),
   el('td', { class: 'text-end' },
@@ -1095,7 +1112,7 @@ export function commandDetail(selected, ctx) {
         el('div', {},
           el('h3', { class: 'card-title fw-bold mb-1', text: pending ? t('cmd.approveTitle') : t('cmd.detailTitle') }),
           el('div', { class: 'text-secondary small', text: pending ? t('cmd.approveSubtitle') : t('cmd.detailSubtitle') })),
-        statusBadge(selected.status, t))),
+        statusBadge(selected, t))),
     body,
     footer);
   if (pending) applyApproveButtons(card, state, selected, cachedTarget(state, selected.id), t);

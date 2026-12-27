@@ -256,7 +256,7 @@ describe('mergeI18n', () => {
   it('MODEL_I18N is consistent and uses only the state. prefix', () => {
     const merged = mergeI18n(MODEL_I18N);
     expect(Object.keys(merged.ja).every((key) => key.startsWith('state.'))).toBe(true);
-    expect(Object.keys(merged.ja)).toHaveLength(25);
+    expect(Object.keys(merged.ja)).toHaveLength(27);
   });
 });
 

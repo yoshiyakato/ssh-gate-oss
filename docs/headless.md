@@ -268,6 +268,8 @@ docker run -d --name ssh-gete \
 
 headless でも MCP のツールは GUI 版と同じです。承認待ちの要求は `get_request_status` の `wait_seconds` で待ちます。**30〜45 秒を推奨**します（最大 45。範囲外は 0〜45 に丸め、`wait.clamped` で知らせます）。各要求の `finished` が `true`（終端状態）になるまで繰り返してください。終端状態の一覧は結果の `final_states` に入ります。
 
+MCP の結果の読み方（`outcome` / `exit_code` / `isError`）は GUI 版と同じです（README の「エージェント（MCP クライアント）からの接続」）。コマンドが非ゼロで終了しても `isError` にはならず `outcome=completed` と `exit_code` が返ります。Web 管理画面の履歴でも「完了（終了コード N）」と表示します。
+
 ## 11. うまく動かないとき
 
 | 症状 | 確認すること |

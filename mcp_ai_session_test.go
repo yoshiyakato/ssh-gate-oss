@@ -34,10 +34,12 @@ type fakeAISessionBackend struct {
 	listExtra []mcpAISessionListItem
 	// sendState overrides the state of the next send_line answer.
 	sendState string
-	lastSend  sendLineArgs
-	lastRead  readOutputArgs
-	lastOpen  openSessionArgs
-	readCtx   context.Context
+	// sendOutcome sets the outcome of the next send_line answer (u06).
+	sendOutcome string
+	lastSend    sendLineArgs
+	lastRead    readOutputArgs
+	lastOpen    openSessionArgs
+	readCtx     context.Context
 }
 
 type fakeAISession struct {
@@ -156,6 +158,7 @@ func (f *fakeAISessionBackend) aiSessionMCPSendLine(ctx context.Context, owner s
 	}
 	if state := f.sendState; state != "" {
 		view.State = state
+		view.Outcome = f.sendOutcome
 		view.RequiresApproval = state == statePending
 		if state == statePending {
 			view.SessionState = "pending_approval"
@@ -737,6 +740,13 @@ func TestAISessionSendLineStates(t *testing.T) {
 		if rpcErr != nil || !isErr || out["state"] != state || out["request_id"] == nil {
 			t.Fatalf("%s: isError=%v %v", state, isErr, out)
 		}
+	}
+	// u06: a line that ran and exited non-zero (outcome completed) is not.
+	backend.sendState = stateAutoFailed
+	backend.sendOutcome = outcomeCompleted
+	out, isErr, rpcErr := aisCall(t, app, backend, aisAgent, "send_line", args("exit1"))
+	if rpcErr != nil || isErr || out["state"] != stateAutoFailed || out["outcome"] != outcomeCompleted {
+		t.Fatalf("non-zero exit line: isError=%v %v", isErr, out)
 	}
 }
 

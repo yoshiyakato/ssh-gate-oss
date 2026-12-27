@@ -155,6 +155,10 @@ type mcpAISessionSendView struct {
 	CursorBefore     uint64   `json:"cursor_before"`
 	CursorAfter      *uint64  `json:"cursor_after,omitempty"`
 	ExitCode         *int     `json:"exit_code,omitempty"`
+	// Outcome is requestOutcome of the line (u06): completed for a line that
+	// ran to the end, whatever its exit code.
+	Outcome    string `json:"outcome,omitempty"`
+	GateReason string `json:"gate_reason,omitempty"`
 	// LineErrorKind is the execution error of a finished line (timeout,
 	// canceled, incomplete_line, ...). It is not the tool error code.
 	LineErrorKind   string `json:"line_error_kind,omitempty"`
@@ -534,8 +538,20 @@ func (a *App) sendLineTool(ctx context.Context, backend mcpAISessionBackend, own
 		return aiSessionError("internal", "internal error", nil), nil, true
 	}
 	// Same isError rule as execute_command: a queued line is not an error;
-	// an auto-executed line that failed or was interrupted is.
-	return toolResult(out, view.State == stateAutoFailed || view.State == stateInterrupted), nil, true
+	// an auto-executed line that the gate could not run or that did not
+	// finish is. A line that ran and exited non-zero is not (u06).
+	return toolResult(out, sendLineFailed(view)), nil, true
+}
+
+// sendLineFailed is send_line's isError rule (u06).
+func sendLineFailed(view mcpAISessionSendView) bool {
+	switch view.State {
+	case stateInterrupted:
+		return true
+	case stateAutoFailed:
+		return view.Outcome != outcomeCompleted
+	}
+	return false
 }
 
 func sendLineNextAction(view mcpAISessionSendView) string {
@@ -769,7 +785,7 @@ func aiSessionTools() []map[string]any {
 		{
 			"name":        "send_line",
 			"title":       "AI セッションに1行送る",
-			"description": common + "セッションに1行だけ送ります。改行・制御文字・ヒアドキュメント・行継続・閉じていない引用は line_rejected で拒否されます。各行は承認の判定を通り、承認が要る行は state=pending で返ります（get_request_status で待つ）。未承認の行がシェルに届くことはありません。承認待ちか実行中の行があるあいだは session_busy です。client_request_id は必須です。",
+			"description": common + "セッションに1行だけ送ります。改行・制御文字・ヒアドキュメント・行継続・閉じていない引用は line_rejected で拒否されます。各行は承認の判定を通り、承認が要る行は state=pending で返ります（get_request_status で待つ）。未承認の行がシェルに届くことはありません。承認待ちか実行中の行があるあいだは session_busy です。client_request_id は必須です。行が実行できて非ゼロで終了した場合はエラー扱い（isError）にせず、outcome=completed と exit_code を返します（state は互換のため auto_failed のまま）。",
 			"annotations": map[string]any{"title": "AI セッションに1行送る", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true},
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -799,6 +815,8 @@ func aiSessionTools() []map[string]any {
 				"cursor_before":     cursor("この行の出力の始まりのカーソル"),
 				"cursor_after":      cursor("この行の出力の終わりのカーソル（終わっていれば）"),
 				"exit_code":         integer("終了コード（終わっていれば）"),
+				"outcome":           enum(requestOutcomes, "結果の区分。completed = 行が最後まで実行された（非ゼロ終了も completed。終了コードは exit_code）/ gate_failed = ゲート側で実行できなかった / aborted = タイムアウト・中断 / pending / running"),
+				"gate_reason":       str("outcome が gate_failed / aborted のときの理由"),
 				"line_error_kind":   str("行の実行エラーの種類（timeout / canceled / incomplete_line など）"),
 				"output":            str("この行の出力テキスト（上限 16 KiB、秘密は伏せる）"),
 				"output_truncated":  boolean("output が上限で切り詰められたか"),

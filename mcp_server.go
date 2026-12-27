@@ -843,6 +843,12 @@ func requestView(req CommandRequest, includeOutput bool) map[string]any {
 	if req.ErrorKind != "" {
 		out["error_kind"] = req.ErrorKind
 	}
+	if outcome, reason := requestOutcome(req); outcome != "" {
+		out["outcome"] = outcome
+		if reason != "" {
+			out["gate_reason"] = reason
+		}
+	}
 	if req.FinishedAt != "" {
 		out["finished_at"] = req.FinishedAt
 		if d, err := time.ParseDuration(req.Duration); err == nil {
@@ -880,10 +886,15 @@ func executeView(req CommandRequest) map[string]any {
 }
 
 // executeFailed is execute_command's isError rule: an approval-bypassed run
-// that failed or was interrupted. Queued requests report their outcome
+// that the gate could not run or that did not finish (u06: outcome
+// gate_failed / aborted). A command that ran and exited non-zero is not an
+// error (outcome completed, exit_code). Queued requests report their outcome
 // through get_request_status, so their execute_command answer is not an error.
 func executeFailed(req CommandRequest) bool {
-	return req.Status == stateAutoFailed || (req.Status == stateInterrupted && autoDecided(req))
+	if req.Status == stateAutoFailed {
+		return !exitedNonzero(req)
+	}
+	return req.Status == stateInterrupted && autoDecided(req)
 }
 
 // autoDecided reports a request that ran without a human decision: an agent
@@ -1045,7 +1056,9 @@ func mcpTools() []map[string]any {
 		"resubmitted_from":   str("resubmit_request で出し直した要求なら、元の request_id"),
 		"next_action":        str("次に呼ぶべき操作"),
 		"exit_code":          map[string]any{"type": "integer"},
-		"error_kind":         map[string]any{"type": "string", "description": "実行エラーの種類: " + strings.Join(errorKinds, " / ")},
+		"error_kind":         map[string]any{"type": "string", "description": "実行エラーの種類: " + strings.Join(errorKinds, " / ") + "（exit_nonzero はコマンドが非ゼロで終了しただけで、ゲートの失敗ではありません）"},
+		"outcome":            map[string]any{"type": "string", "enum": requestOutcomes, "description": "結果の区分。completed = コマンドが最後まで実行された（終了コードは exit_code。非ゼロでも completed）/ gate_failed = ゲート側で実行できなかった（拒否・期限切れ・取り下げ・接続不可・認証失敗・ホスト鍵など。理由は gate_reason）/ aborted = 実行が途中で止まった（タイムアウト・中断）/ pending / running。state は互換のため従来どおり（非ゼロ終了は failed / auto_failed のまま）"},
+		"gate_reason":        str("outcome が gate_failed / aborted のときの理由（rejected / expired / withdrawn / interrupted / connect / auth / hostkey / timeout など）"),
 		"timed_out":          boolean("実行がタイムアウトしたか"),
 		"duration_ms":        map[string]any{"type": "integer"},
 		"finished_at":        str("終了日時"),
@@ -1148,7 +1161,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":         "execute_command",
 			"title":        "コマンド実行を要求",
-			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。人が承認画面でその接続先に「自動通過」（8時間・24時間・7日間）を設定した場合も、同じ接続先・承認したリスク以下（High は除く）のコマンドは即時実行されます（decided_by=auto:<ID>）。結果には risk と、その理由 risk_reasons が付きます。読み取り系のコマンドは、パスを単一引用符で囲む（例: cat '/var/log/my app.log'）と Low のまま判定されます。二重引用符・$・バッククォート・リダイレクトは High です。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など。既定 24h、上限は人が設定で決める）で選べます。期限までに承認されないと state=expired になり、resubmit_request で出し直せます。",
+			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。人が承認画面でその接続先に「自動通過」（8時間・24時間・7日間）を設定した場合も、同じ接続先・承認したリスク以下（High は除く）のコマンドは即時実行されます（decided_by=auto:<ID>）。結果には risk と、その理由 risk_reasons が付きます。読み取り系のコマンドは、パスを単一引用符で囲む（例: cat '/var/log/my app.log'）と Low のまま判定されます。二重引用符・$・バッククォート・リダイレクトは High です。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。コマンドが実行できて非ゼロで終了した場合（grep の 1 など）はエラー扱い（isError）にせず、outcome=completed と exit_code を返します。isError になるのは、即時実行でゲート側が失敗した場合（接続不可・認証失敗・ホスト鍵・タイムアウト・中断など。outcome=gate_failed / aborted）だけです。同時実行の上限を超えると server_busy と retry_after_ms を返します。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など。既定 24h、上限は人が設定で決める）で選べます。期限までに承認されないと state=expired になり、resubmit_request で出し直せます。",
 			"annotations":  map[string]any{"title": "コマンド実行を要求", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true},
 			"inputSchema":  executeSchema,
 			"outputSchema": object(executeProps),
@@ -1164,7 +1177,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":        "get_request_status",
 			"title":       "要求の状態を取得",
-			"description": "request_id の状態と結果を返します。エージェント用トークンで認証した場合、ほかのエージェントの要求は not_found になります。wait_seconds を指定すると、いずれかの要求が終端状態になるかその秒数が経つまで待ってから返します。wait_seconds は 30〜45 秒を推奨します（多くの MCP クライアントは約 60 秒で呼び出しを打ち切るため）。最大 45 秒で、範囲外の値は拒否せず 0〜45 に丸め、wait.clamped と wait.applied_seconds で知らせます。終わったかどうかは各要求の finished（true なら終端状態）か all_finished で判定してください。終端状態は " + strings.Join(finalRequestStates, " / ") + " です。finished が false の間は同じ呼び出しを繰り返します。承認待ちの要求には expires_at と expires_in_seconds が付きます。期限を過ぎた要求は state=expired・expired=true で返り、resubmit_request で出し直せます。",
+			"description": "request_id の状態と結果を返します。エージェント用トークンで認証した場合、ほかのエージェントの要求は not_found になります。wait_seconds を指定すると、いずれかの要求が終端状態になるかその秒数が経つまで待ってから返します。wait_seconds は 30〜45 秒を推奨します（多くの MCP クライアントは約 60 秒で呼び出しを打ち切るため）。最大 45 秒で、範囲外の値は拒否せず 0〜45 に丸め、wait.clamped と wait.applied_seconds で知らせます。終わったかどうかは各要求の finished（true なら終端状態）か all_finished で判定してください。終端状態は " + strings.Join(finalRequestStates, " / ") + " です。finished が false の間は同じ呼び出しを繰り返します。承認待ちの要求には expires_at と expires_in_seconds が付きます。期限を過ぎた要求は state=expired・expired=true で返り、resubmit_request で出し直せます。結果は outcome で判断してください: completed（実行済み。終了コードは exit_code で、非ゼロでも completed）/ gate_failed（拒否・期限切れ・接続不可・認証失敗など。理由は gate_reason）/ aborted（タイムアウト・中断）。state は互換のため従来の値（非ゼロ終了は failed）のままです。",
 			"annotations": map[string]any{"title": "要求の状態を取得", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",

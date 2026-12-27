@@ -110,6 +110,16 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 
 base64 をコマンドに貼り込む代わりに `put_file` / `get_file` を使ってください。`get_file` の内容は `get_request_status` の `content_base64` で受け取ります（メモリにだけ保持）。`execute_command` の `redact`（正規表現の配列）を指定すると、出力の一致箇所を `[REDACTED]` にしてから保存・返却します（署名付き URL やトークンを伏せる用途）。
 > 承認待ちの期限は既定 24 時間です。エージェントが選べる上限は「MCP待受設定」の「承認待ち期限の上限（時間）」（既定 168 時間 = 7 日、headless は `mcp.maxApprovalHours`）で決めます。期限の近い要求は承認キューで赤く強調され、期限が近づくと画面に通知が出ます。
+結果の読み方（`execute_command` / `get_request_status` / `send_line` 共通）：
+
+| `outcome` | 意味 | `isError` |
+|---|---|---|
+| `completed` | コマンドが最後まで実行された。終了コードは `exit_code`（`grep` の 1 や意図した `exit 2` など、非ゼロでも `completed`） | 付かない |
+| `gate_failed` | ゲート側で実行できなかった（拒否・期限切れ・取り下げ・接続不可・認証失敗・ホスト鍵など。理由は `gate_reason`） | 即時実行のときだけ付く |
+| `aborted` | 実行が途中で止まった（タイムアウト・中断。理由は `gate_reason`） | 即時実行のときだけ付く |
+| `pending` / `running` | 承認待ち / 実行中 | 付かない |
+
+互換のため `state`（非ゼロ終了は `failed` / `auto_failed`）と `error_kind`（`exit_nonzero`）は従来どおり返します。GUI・Web 管理画面では、非ゼロ終了は「完了（終了コード N）」と表示します。
 
 ---
 

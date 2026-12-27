@@ -64,6 +64,8 @@ import {
   expiryNoticeText,
   formatRemaining,
   newlyExpiring,
+  exitedNonzero,
+  requestBadge,
 } from './approvals.js';
 
 const I18N = mergeI18n(BASE_I18N, MODEL_I18N, APPROVALS_I18N);
@@ -807,5 +809,40 @@ describe('approval deadline (u05)', () => {
     state.selectedRequestId = 'lone';
     await render();
     expect(root.querySelector('.approval-expired-hint').textContent).toContain('resubmit_request');
+  });
+});
+
+// u06: a command that ran and exited non-zero is shown as completed with its
+// exit code, not as failed. Gate failures stay red.
+describe('requestBadge (u06)', () => {
+  it('shows a non-zero exit as completed with the exit code', () => {
+    const ja = tFor('ja');
+    const en = tFor('en');
+    const ran = request('R1', { status: 'failed', errorKind: 'exit_nonzero', exitCode: 1 });
+    expect(exitedNonzero(ran)).toBe(true);
+    expect(requestBadge(ran, ja)).toEqual({ label: '完了（終了コード 1）', cls: 'text-bg-secondary' });
+    expect(requestBadge(ran, en).label).toBe('Completed (exit 1)');
+    const auto = request('R2', { status: 'auto_failed', errorKind: 'exit_nonzero', exitCode: 2 });
+    expect(requestBadge(auto, ja).label).toBe('自動実行済み（終了コード 2）');
+    expect(requestBadge(auto, en).label).toBe('Auto-completed (exit 2)');
+  });
+
+  it('keeps gate failures and other states as before', () => {
+    const t = tFor('ja');
+    const gate = request('R3', { status: 'auto_failed', errorKind: 'connect' });
+    expect(exitedNonzero(gate)).toBe(false);
+    expect(requestBadge(gate, t)).toEqual({ label: '自動実行失敗', cls: 'text-bg-danger' });
+    expect(requestBadge(request('R4', { status: 'failed', errorKind: 'timeout' }), t).cls).toBe('text-bg-danger');
+    expect(requestBadge(request('R5', { status: 'rejected' }), t).label).toBe('拒否');
+    expect(requestBadge(request('R6', { status: 'succeeded', exitCode: 0 }), t)).toEqual({ label: '完了', cls: 'text-bg-success' });
+  });
+
+  it('renders the badge in the history table', async () => {
+    makeCtx('ja');
+    state.data.requests = [request('R7', { status: 'failed', errorKind: 'exit_nonzero', exitCode: 3, decidedBy: 'gui' })];
+    await render(undefined);
+    const badges = [...root.querySelectorAll('.badge')].map((b) => b.textContent);
+    expect(badges).toContain('完了（終了コード 3）');
+    expect(badges).not.toContain('失敗');
   });
 });
