@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS requirement_log (
 --
 -- ALTER TABLE command_requests ADD COLUMN expires_at TEXT NOT NULL DEFAULT ''; -- RFC3339。pending の期限
 -- ALTER TABLE command_requests ADD COLUMN target_fp  TEXT NOT NULL DEFAULT ''; -- 要求時の user@host:port
+-- ALTER TABLE command_requests ADD COLUMN resubmitted_from TEXT NOT NULL DEFAULT ''; -- resubmit_request の元 request_id（u05）
 --
 -- ALTER TABLE connections ADD COLUMN data_bits INTEGER NOT NULL DEFAULT 8;      -- 5..8
 -- ALTER TABLE connections ADD COLUMN parity    TEXT    NOT NULL DEFAULT 'none'; -- none|odd|even|mark|space

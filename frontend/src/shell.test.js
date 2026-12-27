@@ -57,4 +57,11 @@ describe('renderSkeleton', () => {
     expect(document.querySelector('[data-nav="commands"] .nav-badge').textContent).toBe('3');
     expect(document.querySelector('[data-nav="terminal"] .nav-badge')).toBeNull();
   });
+
+  it('turns the commands badge red when a request is close to its deadline (u05)', () => {
+    document.body.innerHTML = renderNav('commands', tFor('en'), { commands: 2 }, { commands: 'danger' });
+    expect(document.querySelector('[data-nav="commands"] .nav-badge').classList.contains('text-bg-danger')).toBe(true);
+    document.body.innerHTML = renderNav('commands', tFor('en'), { commands: 2 });
+    expect(document.querySelector('[data-nav="commands"] .nav-badge').classList.contains('text-bg-warning')).toBe(true);
+  });
 });

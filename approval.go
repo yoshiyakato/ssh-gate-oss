@@ -749,17 +749,19 @@ func (a *App) queueCommand(conn Connection, command string, reason string, reque
 // timeout is attached before the request is published, so no approval can
 // see the request without it.
 func (a *App) queueCommandWithTimeout(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int) (CommandRequest, error) {
-	return a.queueCommandWithOptions(conn, command, reason, requestedBy, risk, clientRequestID, timeoutSeconds, nil)
+	return a.queueCommandWithOptions(conn, command, reason, requestedBy, risk, clientRequestID, timeoutSeconds, nil, 0)
 }
 
 // queueCommandWithOptions is queueCommandWithTimeout with execute_command's
-// redact patterns (u04), stored with the request so an approval after a
-// restart still applies them.
-func (a *App) queueCommandWithOptions(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int, redact []string) (CommandRequest, error) {
+// redact patterns (u04) and an approval deadline of ttl from now (u05; ttl
+// <= 0 keeps pendingRequestTTL). Both are stored with the request and set
+// before it is published, so an approval after a restart still applies them.
+func (a *App) queueCommandWithOptions(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int, redact []string, ttl time.Duration) (CommandRequest, error) {
 	req := newCommandRequest(conn, command, reason, requestedBy, risk, statePending)
 	req.ClientRequestID = clientRequestID
 	req.Redact = redact
 	setRequestTimeout(&req, timeoutSeconds)
+	setApprovalTTL(&req, ttl)
 	return req, a.recordCommandRequest(req)
 }
 
@@ -999,12 +1001,18 @@ func (a *App) findRequestByClientID(agentName string, clientRequestID string) (C
 	if clientRequestID == "" {
 		return CommandRequest{}, false
 	}
-	cutoff := time.Now().Add(-24 * time.Hour).UnixMilli()
+	now := a.clock()
+	cutoff := now.Add(-24 * time.Hour).UnixMilli()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	for _, req := range a.requests {
 		if req.RequestedBy != agentName || req.ClientRequestID != clientRequestID {
 			continue
+		}
+		// A request still waiting for approval keeps its key past 24 hours
+		// (approval_ttl can be up to MaxApprovalHours, u05).
+		if req.Status == statePending && now.Before(requestExpiresAt(req)) {
+			return req, true
 		}
 		if millis, err := parseRequestIDMillis(req.ID); err == nil && millis >= cutoff {
 			return req, true

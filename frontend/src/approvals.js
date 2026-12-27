@@ -158,6 +158,18 @@ export const APPROVALS_I18N = {
     'appr.code.transfer_no_bypass': 'ファイル転送の要求からは承認省略を許可できません。「承認して実行」を使ってください',
     'appr.redact.title': '出力の伏せ字（正規表現）',
     'appr.redact.hint': '一致した所は [REDACTED] に置き換えてから保存します（この画面にも伏せ字で表示されます）',
+    'appr.expiry.until': '承認期限 {time}（あと {left}）',
+    'appr.expiry.soon': '期限間近',
+    'appr.expiry.over': '期限切れ',
+    'appr.expiry.alert': '承認期限が近い要求が {n} 件あります',
+    'appr.expiry.notify': '{id} の承認期限が近づいています（あと {left}・{host}）',
+    'appr.expiry.notifyTitle': 'ssh-gete: 承認期限が近づいています',
+    'appr.expiry.d': '{n}日',
+    'appr.expiry.h': '{n}時間',
+    'appr.expiry.m': '{n}分',
+    'appr.resubmittedFrom': '出し直し元: {id}',
+    'appr.resubmittedAs': '出し直し: {id}',
+    'appr.expiredHint': '承認されないまま期限が切れました。エージェントは resubmit_request で同じ内容を出し直せます',
   },
   en: {
     'appr.target.title': 'Execution target',
@@ -259,6 +271,18 @@ export const APPROVALS_I18N = {
     'appr.code.transfer_no_bypass': 'Approval bypass cannot be granted from a file transfer. Use “Approve & Execute”',
     'appr.redact.title': 'Output redaction (regular expressions)',
     'appr.redact.hint': 'Matches are replaced with [REDACTED] before the result is stored (this screen shows them redacted too)',
+    'appr.expiry.until': 'Approve by {time} ({left} left)',
+    'appr.expiry.soon': 'Expiring soon',
+    'appr.expiry.over': 'Expired',
+    'appr.expiry.alert': '{n} request(s) will expire soon',
+    'appr.expiry.notify': '{id} expires soon ({left} left, {host})',
+    'appr.expiry.notifyTitle': 'ssh-gete: approval deadline approaching',
+    'appr.expiry.d': '{n}d',
+    'appr.expiry.h': '{n}h',
+    'appr.expiry.m': '{n}m',
+    'appr.resubmittedFrom': 'Resubmitted from {id}',
+    'appr.resubmittedAs': 'Resubmitted as {id}',
+    'appr.expiredHint': 'Nobody approved this before the deadline. The agent can queue the same request again with resubmit_request',
   },
 };
 
@@ -305,6 +329,94 @@ export function requestStatusClass(status) {
   if (status === 'succeeded' || status === 'auto_succeeded') return 'text-bg-success';
   if (status === 'failed' || status === 'auto_failed' || status === 'interrupted') return 'text-bg-danger';
   return 'text-bg-secondary';
+}
+
+// ------------------------------------------------- approval deadline (u05)
+
+// EXPIRY_SOON_MAX_MS caps the "expiring soon" window: a request is soon once
+// a quarter of its approval time (requestedAt -> expiresAt) is left, but at
+// most 6 hours before the deadline (1 hour when the start is unknown).
+export const EXPIRY_SOON_MAX_MS = 6 * 60 * 60 * 1000;
+const EXPIRY_SOON_FALLBACK_MS = 60 * 60 * 1000;
+
+function timeOf(value) {
+  const ms = new Date(value ?? '').getTime();
+  return Number.isNaN(ms) ? null : ms;
+}
+
+// expiryInfo describes a pending request's deadline, or null for any other
+// request (or one without expiresAt).
+export function expiryInfo(request, now = Date.now()) {
+  if (request?.status !== 'pending') return null;
+  const expires = timeOf(request.expiresAt);
+  if (expires === null) return null;
+  const start = timeOf(request.requestedAt);
+  const window = start !== null && expires > start
+    ? Math.min((expires - start) / 4, EXPIRY_SOON_MAX_MS)
+    : EXPIRY_SOON_FALLBACK_MS;
+  const remainingMs = expires - now;
+  return { expiresAt: request.expiresAt, remainingMs, soon: remainingMs <= window, overdue: remainingMs <= 0 };
+}
+
+export function expiringRequests(requests, now = Date.now()) {
+  return (requests ?? []).filter((request) => expiryInfo(request, now)?.soon);
+}
+
+// formatRemaining is a short "2日 3時間" / "5h 10m" duration (rounded up to
+// the minute).
+export function formatRemaining(ms, t) {
+  const minutes = Math.max(0, Math.ceil(ms / 60000));
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  const parts = [];
+  if (d) parts.push(t('appr.expiry.d', { n: d }));
+  if (h) parts.push(t('appr.expiry.h', { n: h }));
+  if (!d && (m || !h)) parts.push(t('appr.expiry.m', { n: m }));
+  return parts.join(' ');
+}
+
+// newlyExpiring returns the pending requests that entered the "soon" window
+// since the last call and records them in notified (a Set of IDs), so each
+// one is announced once. IDs no longer pending are dropped from the set.
+export function newlyExpiring(requests, notified, now = Date.now()) {
+  const pendingIds = new Set();
+  const fresh = [];
+  for (const request of requests ?? []) {
+    if (request.status !== 'pending') continue;
+    pendingIds.add(request.id);
+    const info = expiryInfo(request, now);
+    if (info?.soon && !info.overdue && !notified.has(request.id)) {
+      notified.add(request.id);
+      fresh.push(request);
+    }
+  }
+  for (const id of [...notified]) {
+    if (!pendingIds.has(id)) notified.delete(id);
+  }
+  return fresh;
+}
+
+// expiryNoticeText turns newlyExpiring's result into the toast text (also
+// the desktop notification body).
+export function expiryNoticeText(requests, t, now = Date.now()) {
+  return requests.map((request) => t('appr.expiry.notify', {
+    id: request.id,
+    host: request.host || '-',
+    left: formatRemaining(expiryInfo(request, now)?.remainingMs ?? 0, t),
+  })).join(' / ');
+}
+
+// expiryLine is the deadline under a pending request (queue row, detail).
+export function expiryLine(request, t, now = Date.now()) {
+  const info = expiryInfo(request, now);
+  if (!info) return null;
+  return el('div', { class: `small approval-expiry${info.soon ? ' text-danger fw-bold approval-expiry-soon' : ' text-secondary'}` },
+    icon(info.soon ? 'bi-alarm' : 'bi-clock', 'me-1'),
+    info.overdue
+      ? t('appr.expiry.over')
+      : t('appr.expiry.until', { time: formatTimestamp(info.expiresAt), left: formatRemaining(info.remainingMs, t) }),
+    info.soon && !info.overdue ? el('span', { class: 'badge text-bg-danger ms-2', text: t('appr.expiry.soon') }) : null);
 }
 
 // commandsView turns deriveServerView's result (or nothing) into what the page
@@ -602,6 +714,7 @@ export function renderCommandsPage(root, ctx, view) {
   const { state, t } = ctx;
   const model = commandsView(state, view);
   const selected = model.selectedRequest;
+  const now = typeof ctx.now === 'function' ? ctx.now() : Date.now();
   // Pin the request whose approval form is drawn: a poll that prepends a new
   // pending request must not move the fallback selection under an edit.
   if (selected?.status === 'pending') state.selectedRequestId = selected.id;
@@ -613,10 +726,11 @@ export function renderCommandsPage(root, ctx, view) {
         el('h3', { class: 'card-title fw-bold', text: t('cmd.queueTitle') }),
         el('span', { class: 'badge text-bg-warning approvals-queue-count', text: `${model.queue.length}${t('cmd.queueWaiting')}` }))),
     model.hiddenPending > 0 ? hiddenPendingNotice(model.hiddenPending, t) : null,
+    expiringNotice(model.queue, t, now),
     el('div', { class: 'card-body p-0' },
       el('div', { class: 'list-group list-group-flush ssh-list' },
         model.queue.length
-          ? model.queue.map((request) => requestRow(request, selectedId, { unknown: model.unknownIds.has(request.id), t }))
+          ? model.queue.map((request) => requestRow(request, selectedId, { unknown: model.unknownIds.has(request.id), t, now }))
           : emptyBlock(model.filter ? t('appr.queueEmptyFiltered', { name: model.filterName }) : t('cmd.queueEmpty')))));
 
   const historyCard = el('div', { class: 'card' },
@@ -642,15 +756,24 @@ export function renderCommandsPage(root, ctx, view) {
   }
 }
 
+function expiringNotice(queue, t, now) {
+  const count = expiringRequests(queue, now).length;
+  if (!count) return null;
+  return el('div', { class: 'alert alert-danger d-flex align-items-center gap-2 m-2 mb-0 py-2 approvals-expiring', role: 'alert' },
+    icon('bi-alarm'),
+    el('span', { text: t('appr.expiry.alert', { n: count }) }));
+}
+
 function hiddenPendingNotice(count, t) {
   return el('div', { class: 'alert alert-info d-flex align-items-center justify-content-between gap-2 m-2 mb-0 py-2 approvals-hidden-pending', role: 'status' },
     el('span', { text: t('appr.hiddenPending', { n: count }) }),
     el('button', { class: 'btn btn-sm btn-outline-primary', type: 'button', dataset: { action: 'srvfilter-show-all' }, text: t('appr.showAll') }));
 }
 
-export function requestRow(request, selectedId, { unknown = false, t }) {
+export function requestRow(request, selectedId, { unknown = false, t, now = Date.now() }) {
+  const soon = Boolean(expiryInfo(request, now)?.soon);
   return el('button', {
-    class: `list-group-item list-group-item-action ${request.id === selectedId ? 'active' : ''}`.trim(),
+    class: `list-group-item list-group-item-action ${request.id === selectedId ? 'active' : ''}${soon ? ' approval-row-expiring' : ''}`.trim(),
     type: 'button',
     dataset: { selectRequest: request.id },
   },
@@ -664,7 +787,8 @@ export function requestRow(request, selectedId, { unknown = false, t }) {
   el('code', { class: 'd-block mt-2 small text-truncate', dir: 'ltr', style: LTR_STYLE }, markedPreview(request.command)),
   request.status === 'pending' && request.riskReasons?.length
     ? el('small', { class: 'd-block text-truncate request-risk-reason' }, markedText(`risk ${request.risk ?? ''}: ${request.riskReasons[0]}`))
-    : null);
+    : null,
+  expiryLine(request, t, now));
 }
 
 export function historyTable(requests, selectedId, unknownIds, t) {
@@ -860,6 +984,26 @@ export function redactPanel(selected, t) {
     el('div', { class: 'form-text', text: t('appr.redact.hint') }));
 }
 
+// resubmitLinks shows where a resubmitted request came from, and for an
+// expired one, the request it was resubmitted as (u05).
+export function resubmitLinks(selected, state, t) {
+  const lines = [];
+  if (selected.resubmittedFrom) {
+    lines.push(el('div', { class: 'small text-secondary approval-resubmitted-from' },
+      icon('bi-arrow-repeat', 'me-1'), t('appr.resubmittedFrom', { id: selected.resubmittedFrom })));
+  }
+  const next = (state.data?.requests ?? []).filter((request) => request.resubmittedFrom === selected.id);
+  for (const request of next) {
+    lines.push(el('div', { class: 'small approval-resubmitted-as' },
+      icon('bi-arrow-return-right', 'me-1'),
+      el('button', { class: 'btn btn-link btn-sm p-0 align-baseline', type: 'button', dataset: { selectRequest: request.id }, text: t('appr.resubmittedAs', { id: request.id }) })));
+  }
+  if (selected.status === 'expired' && !next.length) {
+    lines.push(el('div', { class: 'small text-secondary approval-expired-hint', text: t('appr.expiredHint') }));
+  }
+  return lines.length ? el('div', { class: 'mb-3' }, lines) : null;
+}
+
 function terminalPanel(title, content, error = false) {
   return el('div', { class: 'col-12 col-lg-6' },
     el('div', { class: `terminal-panel${error ? ' terminal-error' : ''}` },
@@ -913,6 +1057,8 @@ export function commandDetail(selected, ctx) {
     pending ? autoBadge(state, selected, t) : null,
     riskReasonsBlock(selected, t),
     transferPanel(selected, t, state.data?.mcp?.maxTransferKB),
+    expiryLine(selected, t, typeof ctx.now === 'function' ? ctx.now() : Date.now()),
+    resubmitLinks(selected, state, t),
     pending ? targetPanel(selected.id, cachedTarget(state, selected.id), t) : null,
     selected.sessionId ? aiLineContextSlot(selected, ctx) : null,
     redactPanel(selected, t),

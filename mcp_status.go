@@ -117,8 +117,18 @@ func (rt *mcpRuntime) lockKey(key string) func() {
 func (a *App) requestStatus(ctx context.Context, caller mcpCaller, ids []string, wait time.Duration, includeOutput bool) []map[string]any {
 	deadline := time.Now().Add(wait)
 	for {
+		// A request past its deadline is reported as expired at once, not
+		// as pending until the next sweep (u05). The wait is cut at the
+		// nearest deadline so the expiry ends the long-poll.
+		a.expireOverdueIDs(ids)
 		remaining := time.Until(deadline)
-		entries := a.waitForRequests(ctx, ids, remaining)
+		step := remaining
+		if at := a.earliestPendingExpiry(ids); !at.IsZero() {
+			if left := at.Sub(a.clock()); left < step {
+				step = max(left, 10*time.Millisecond)
+			}
+		}
+		entries := a.waitForRequests(ctx, ids, step)
 		if remaining <= 0 || ctx.Err() != nil || lookupsSettled(entries) {
 			return a.lookupViews(caller, entries, includeOutput)
 		}

@@ -97,10 +97,11 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 | ツール | 役割 |
 |---|---|
 | `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別） |
-| `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可） |
+| `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可）。`approval_ttl`（`1h` / `8h` / `24h` / `7d` など）で承認待ちの期限を選べる |
 | `request_command_execution` | 同上 |
+| `get_request_status` | 要求の状態と結果を取得。`wait_seconds` で終わるまで待てる。期限切れは `state=expired`・`expired=true` |
+| `resubmit_request` | 期限切れなどの要求を、同じ中身の新しい要求として出し直す（新旧の `request_id` を返す） |
 | `get_command_history` | 承認キューと履歴を取得 |
-| `get_request_status` | 要求の状態と結果を取得。`wait_seconds` で終わるまで待てる |
 | `put_file` / `get_file` | SFTP でファイルを書き込む / 読み取る（必ず承認キュー経由。承認画面にファイル名・サイズ・方向・SHA-256 を表示。上限は「ファイル転送の上限（KB）」、既定 1024 KB。上書きは `overwrite=true` のときだけ） |
 
 `get_request_status` の `wait_seconds` は **30〜45 秒を推奨**します（最大 45。多くの MCP クライアントは 1 回の呼び出しを約 60 秒で打ち切るため）。範囲外の値は拒否せず 0〜45 に丸め、結果の `wait.clamped` / `wait.applied_seconds` で知らせます。終わったかどうかは各要求の `finished`（`true` なら終端状態で、これ以上変わらない）か `all_finished` で判定し、`false` の間は同じ呼び出しを繰り返してください。終端状態の一覧は結果の `final_states` に入ります。
@@ -108,6 +109,7 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
 
 base64 をコマンドに貼り込む代わりに `put_file` / `get_file` を使ってください。`get_file` の内容は `get_request_status` の `content_base64` で受け取ります（メモリにだけ保持）。`execute_command` の `redact`（正規表現の配列）を指定すると、出力の一致箇所を `[REDACTED]` にしてから保存・返却します（署名付き URL やトークンを伏せる用途）。
+> 承認待ちの期限は既定 24 時間です。エージェントが選べる上限は「MCP待受設定」の「承認待ち期限の上限（時間）」（既定 168 時間 = 7 日、headless は `mcp.maxApprovalHours`）で決めます。期限の近い要求は承認キューで赤く強調され、期限が近づくと画面に通知が出ます。
 
 ---
 

@@ -27,15 +27,17 @@ export function pageTitle(active, t) {
 }
 
 // renderNav returns the innerHTML of #sidebar-nav. badges maps a page to the
-// count shown next to it (0 hides the badge).
-export function renderNav(active, t, badges = {}) {
+// count shown next to it (0 hides the badge); tones maps a page to the badge
+// colour ('danger' for an approval close to its deadline; default warning).
+export function renderNav(active, t, badges = {}, tones = {}) {
   const item = (id) => {
     const badge = badges[id] ?? 0;
+    const tone = tones[id] === 'danger' ? 'danger' : 'warning';
     return `
       <li class="nav-item">
         <button class="nav-link ${active === id ? 'active' : ''}" type="button" data-nav="${id}"${active === id ? ' aria-current="page"' : ''}>
           <i class="nav-icon bi ${NAV_ICONS[id]}"></i>
-          <p>${escapeHtml(t(`nav.${id}`))}${badge ? `<span class="nav-badge badge text-bg-warning ms-2">${escapeHtml(badge)}</span>` : ''}</p>
+          <p>${escapeHtml(t(`nav.${id}`))}${badge ? `<span class="nav-badge badge text-bg-${tone} ms-2">${escapeHtml(badge)}</span>` : ''}</p>
         </button>
       </li>`;
   };

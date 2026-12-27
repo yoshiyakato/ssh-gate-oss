@@ -49,6 +49,7 @@ mcp:                              # 省略したキーは DB の値を使う
   maxOutputKB: 256
   maxBodyKB: 256
   maxTransferKB: 1024             # put_file / get_file の 1 ファイルの上限（KB）。put_file は maxBodyKB にも収まる必要がある
+  maxApprovalHours: 168           # エージェントが選べる承認待ちの期限（approval_ttl）の上限。1〜720 時間
 
 policy:
   strictHostKey: true

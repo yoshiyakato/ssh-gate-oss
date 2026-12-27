@@ -1011,3 +1011,11 @@ body {
     max-width: none;
   }
 }
+
+/* u05: a pending request close to its approval deadline */
+.approval-row-expiring {
+  border-left: 4px solid var(--bs-danger);
+}
+.approval-row-expiring.active .approval-expiry-soon {
+  color: inherit !important;
+}
