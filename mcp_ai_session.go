@@ -62,6 +62,13 @@ var mcpAISessionErrorCodes = []string{
 	"mode_not_available", "internal",
 }
 
+// aiSessionDisabledMessage is the ai_session_disabled text: where a person
+// turns the feature on (u10).
+const aiSessionDisabledMessage = "AI セッションは無効です。人が有効にする必要があります: GUI・ヘッドレス版の Web 管理画面ともにサイドバーの「AI セッション」→「設定」→「AI セッションを有効にする」、" +
+	"またはヘッドレス版の設定ファイルに aiSession.enabled: true。それまでは execute_command を使ってください（接続先の作業フォルダ・PATH は自動で適用されます） / " +
+	"AI sessions are disabled; a person must enable them in the sidebar under AI sessions > Settings > Enable AI sessions (GUI or headless web admin), " +
+	"or set aiSession.enabled: true in the headless config file. Until then use execute_command."
+
 // Argument types. They are shared with the session code (openAISession,
 // sendSessionLine, ...); the MCP layer hands them over already validated and
 // normalized (trimmed, defaults filled in).
@@ -363,7 +370,7 @@ func (a *App) callAISessionToolWith(ctx context.Context, backend mcpAISessionBac
 	}
 
 	if backend == nil || !backend.aiSessionMCPEnabled() {
-		return aiSessionError("ai_session_disabled", "AI sessions are disabled; a human must enable them in the ssh-gete GUI (AI sessions > settings)", nil), nil, true
+		return aiSessionError("ai_session_disabled", aiSessionDisabledMessage, nil), nil, true
 	}
 	owner := caller.Agent
 	if strings.TrimSpace(owner) == "" || caller.Agent != strings.TrimSpace(caller.Agent) {
@@ -727,7 +734,9 @@ func aiSessionTools() []map[string]any {
 		"required":             []string{"session_id"},
 		"additionalProperties": false,
 	}
-	const common = "AI 専用の継続 SSH セッション（人のターミナルタブとは別物）。エージェント用トークンでの認証が必要で、機能は人が GUI で有効にしておく必要があります（無効なら ai_session_disabled）。"
+	const common = "AI 専用の継続 SSH セッション（人のターミナルタブとは別物）。エージェント用トークンでの認証が必要で、機能は人が GUI で有効にしておく必要があります（無効なら ai_session_disabled）。" +
+		"有効にする場所: GUI・ヘッドレス版の Web 管理画面ともにサイドバーの「AI セッション」→「設定」→「AI セッションを有効にする」、またはヘッドレス版の設定ファイルの aiSession.enabled: true。使えるかどうかは list_hosts の ai_session_available で確かめられます。" +
+		"接続先に登録された作業フォルダ・PATH・環境変数（list_hosts の cwd / path_prepend / env_names）はセッションの開始時に適用されます。"
 
 	return []map[string]any{
 		{

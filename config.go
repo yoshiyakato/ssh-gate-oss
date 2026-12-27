@@ -58,6 +58,9 @@ type FileConfig struct {
 	Secrets     SecretsConfig      `yaml:"secrets"`
 	Connections []ConnectionConfig `yaml:"connections"`
 	Prune       bool               `yaml:"prune"`
+	// AISession maps onto AISessionSettings (phase9-ux.md u10). nil keeps
+	// the database value; the built-in default stays "disabled".
+	AISession *AISessionConfig `yaml:"aiSession"`
 
 	// path is where the file was read from (for messages).
 	path string
@@ -117,6 +120,12 @@ type PolicyConfig struct {
 	DefaultCommandTimeout  *int  `yaml:"defaultCommandTimeout" json:"defaultCommandTimeout,omitempty"`
 }
 
+// AISessionConfig is the aiSession: section. Enabled turns the AI session
+// tools (open_session ...) on or off, like the GUI switch.
+type AISessionConfig struct {
+	Enabled *bool `yaml:"enabled" json:"enabled,omitempty"`
+}
+
 // SecretsConfig picks where passwords live (§7.1). Backend is
 // "keychain" (default) | "file" | "env" | "memory".
 type SecretsConfig struct {
@@ -145,6 +154,11 @@ type ConnectionConfig struct {
 	DataBits       *int      `yaml:"dataBits" json:"dataBits,omitempty"`
 	Parity         *string   `yaml:"parity" json:"parity,omitempty"`
 	StopBits       *string   `yaml:"stopBits" json:"stopBits,omitempty"`
+	// Initial working directory and environment for MCP commands and AI
+	// sessions (SSH only, phase9-ux.md u10).
+	WorkDir     *string            `yaml:"workDir" json:"workDir,omitempty"`
+	PathPrepend *[]string          `yaml:"pathPrepend" json:"pathPrepend,omitempty"`
+	Env         *map[string]string `yaml:"env" json:"env,omitempty"`
 
 	// Where secrets come from. Not database fields: they are bound in
 	// memory on every start and are not part of the hash.
@@ -509,7 +523,8 @@ func (cc ConnectionConfig) validate() []string {
 			add("type: serial には serialPort が必要です")
 		}
 		for key, set := range map[string]bool{"host": cc.Host != nil, "user": cc.User != nil, "auth": cc.Auth != nil,
-			"keyPath": cc.KeyPath != nil, "passphraseEnv": cc.PassphraseEnv != "", "mcpFirstTrust": cc.MCPFirstTrust != nil} {
+			"keyPath": cc.KeyPath != nil, "passphraseEnv": cc.PassphraseEnv != "", "mcpFirstTrust": cc.MCPFirstTrust != nil,
+			"workDir": cc.WorkDir != nil, "pathPrepend": cc.PathPrepend != nil, "env": cc.Env != nil} {
 			if set {
 				add("%s は type: ssh のときだけ書けます", key)
 			}
@@ -529,6 +544,13 @@ func (cc ConnectionConfig) validate() []string {
 			if set {
 				add("%s は type: serial のときだけ書けます", key)
 			}
+		}
+	}
+	if !cc.isSerial() && (cc.WorkDir != nil || cc.PathPrepend != nil || cc.Env != nil) {
+		conn := cc.toConnection()
+		normalizeConnEnv(&conn)
+		if field, msg := validateConnEnv(conn); field != "" {
+			add("%s: %s", field, msg)
 		}
 	}
 	sort.Strings(errs) // map iteration above; keep messages stable
@@ -721,7 +743,37 @@ func (cc ConnectionConfig) overlay(conn *Connection) []string {
 	setInt("dataBits", &conn.DataBits, cc.DataBits)
 	setStr("parity", &conn.Parity, cc.Parity, func(s string) string { return strings.ToLower(strings.TrimSpace(s)) })
 	setStr("stopBits", &conn.StopBits, cc.StopBits, strings.TrimSpace)
+	setStr("workDir", &conn.WorkDir, cc.WorkDir, strings.TrimSpace)
+	if cc.PathPrepend != nil {
+		paths := append([]string{}, (*cc.PathPrepend)...)
+		if !equalStrings(conn.PathPrepend, paths) {
+			conn.PathPrepend = paths
+			changed = append(changed, "pathPrepend")
+		}
+	}
+	if cc.Env != nil {
+		env := configEnvList(*cc.Env)
+		if !equalStrings(conn.Env, env) {
+			conn.Env = env
+			changed = append(changed, "env")
+		}
+	}
 	return changed
+}
+
+// configEnvList is a YAML env: map as the sorted NAME=VALUE list the
+// connection stores.
+func configEnvList(m map[string]string) []string {
+	names := make([]string, 0, len(m))
+	for name := range m {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]string, 0, len(names))
+	for _, name := range names {
+		out = append(out, strings.TrimSpace(name)+"="+m[name])
+	}
+	return out
 }
 
 func equalStrings(a, b []string) bool {
@@ -865,7 +917,7 @@ const (
 // planConfig only reports.
 type configStep struct {
 	action configAction
-	kind   string // connection | mcp | policy
+	kind   string // connection | mcp | policy | aiSession
 	key    string
 	hash   string
 	label  string
@@ -875,6 +927,7 @@ type configStep struct {
 	conn    Connection // connection: the row to save (overlay applied)
 	connID  string     // connection: existing row / prune target
 	mcp     MCPSettings
+	ai      AISessionSettings
 	pruneID string
 }
 
@@ -999,6 +1052,21 @@ func planSteps(a *App, c *FileConfig) ([]configStep, []string, error) {
 				steps[i].mcp = next
 			}
 		}
+	}
+	if c.AISession != nil {
+		step := configStep{kind: "aiSession", key: "aiSession", hash: configHash(c.AISession), label: "aiSession"}
+		rec, hasRec := applied["aiSession\x00aiSession"]
+		if hasRec && rec.Hash == step.hash && !enforce {
+			step.action = actionKeep
+		} else {
+			step.action = actionOverride
+			step.ai = a.aiMgr().Settings()
+			if c.AISession.Enabled != nil && step.ai.Enabled != *c.AISession.Enabled {
+				step.ai.Enabled = *c.AISession.Enabled
+				step.fields = append(step.fields, "enabled")
+			}
+		}
+		steps = append(steps, step)
 	}
 	return steps, notes, nil
 }
@@ -1191,6 +1259,19 @@ func applyConfig(a *App, c *FileConfig, binder configSecretBinder, audit configA
 				return ConfigApplyReport{}, fmt.Errorf("config_applied に記録できません: %w", err)
 			}
 			record("config_override", step.label, strings.Join(step.fields, ","))
+		case "aiSession":
+			if step.action != actionOverride {
+				continue
+			}
+			if len(step.fields) > 0 {
+				if r := a.SaveAISessionSettings(step.ai); !r.OK {
+					return ConfigApplyReport{}, fmt.Errorf("AI セッションの設定を反映できません: %s", r.Message)
+				}
+			}
+			if err := recordConfigApplied(a.store, configAppliedRow{Kind: step.kind, Key: step.key, Hash: step.hash}, now); err != nil {
+				return ConfigApplyReport{}, fmt.Errorf("config_applied に記録できません: %w", err)
+			}
+			record("config_override", step.label, strings.Join(step.fields, ","))
 		}
 	}
 	return reportOf(steps, notes), nil
@@ -1372,6 +1453,10 @@ func checkConfigApp(dbPath string) (*App, func(), error) {
 		a.mcp = mcp
 	}
 	applyMCPEnv(&a.mcp)
+	ai := defaultAISessionSettings()
+	if ok, err := store.loadAISessionSettings(&ai); err == nil && ok {
+		a.aiMgr().setSettings(ai)
+	}
 	return a, func() { _ = store.Close() }, nil
 }
 

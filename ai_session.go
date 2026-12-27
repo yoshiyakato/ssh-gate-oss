@@ -117,6 +117,9 @@ const (
 	aiErrorKindTimeout       = "timeout"
 	aiErrorKindTransportBusy = "transport_busy"
 	aiErrorKindCwdGone       = "cwd_gone"
+	// aiErrorKindWorkDirMissing: the connection's workDir (u10) could not
+	// be entered when the session opened.
+	aiErrorKindWorkDirMissing = "workdir_missing"
 )
 
 // Tunables; package variables so tests can shrink them.
@@ -1184,7 +1187,11 @@ func (m *aiSessionManager) open(ctx context.Context, req aiOpenRequest) (*aiSess
 		// The dial error names the address; agents only get the kind, as
 		// list_hosts never reveals host or port.
 		kind := aiConnectErrorKind(err)
-		return nil, false, &aiSessError{Code: aiErrConnectFailed, Message: "接続に失敗しました / connect failed (" + kind + ")",
+		msg := "接続に失敗しました / connect failed (" + kind + ")"
+		if kind == aiErrorKindWorkDirMissing {
+			msg = "接続先に登録された作業フォルダ（workDir）に移動できません。人が接続先の編集画面で作業フォルダを直す必要があります / cannot cd to the connection's workDir (" + kind + ")"
+		}
+		return nil, false, &aiSessError{Code: aiErrConnectFailed, Message: msg,
 			Extra: map[string]any{"error_kind": kind}, cause: err}
 	}
 	if closing {
@@ -1213,6 +1220,9 @@ func aiConnectErrorKind(err error) string {
 	}
 	if errors.Is(err, errAINoPOSIXShell) {
 		return aiErrorKindNoPOSIXShell
+	}
+	if errors.Is(err, errAIWorkDirMissing) {
+		return aiErrorKindWorkDirMissing
 	}
 	return classifyExecError(err)
 }
@@ -2024,6 +2034,7 @@ type aiShellTransport struct {
 	stdin   io.Writer
 	out     io.Writer
 	nonce   string
+	prelude string // the connection's cd / exports for the init line (u10)
 
 	// writeMu is a leaf: held only around stdin writes.
 	writeMu sync.Mutex
@@ -2083,13 +2094,16 @@ func aiShellInitLine(nonce string) []byte {
 // newShellTransport starts the marker shell on client, which it then owns.
 // It returns once the first marker prompt arrived (or fails with
 // errAINoPOSIXShell, closing the client).
-func newShellTransport(ctx context.Context, client *ssh.Client, shell string, out io.Writer) (aiTransport, error) {
+//
+// prelude (connAIShellPrelude, may be "") is written in front of the init
+// line: the connection's cd and exports (u10).
+func newShellTransport(ctx context.Context, client *ssh.Client, shell string, out io.Writer, prelude string) (aiTransport, error) {
 	var nb [16]byte
 	if _, err := rand.Read(nb[:]); err != nil {
 		_ = client.Close()
 		return nil, err
 	}
-	t := &aiShellTransport{client: client, out: out, nonce: hex.EncodeToString(nb[:]),
+	t := &aiShellTransport{client: client, out: out, nonce: hex.EncodeToString(nb[:]), prelude: prelude,
 		readyCh: make(chan struct{}), done: make(chan struct{})}
 	t.parse = newAIMarkerParser(t.nonce)
 	stopWatch := context.AfterFunc(ctx, func() { _ = client.Close() })
@@ -2283,7 +2297,7 @@ func (t *aiShellTransport) writeControl(c aiControl) error {
 	var p []byte
 	switch c {
 	case aiControlInit:
-		p = aiShellInitLine(t.nonce)
+		p = append([]byte(t.prelude), aiShellInitLine(t.nonce)...)
 	case aiControlInterrupt:
 		p = []byte{0x03}
 	default:
@@ -2543,7 +2557,7 @@ func (a *App) newAIShellTransport(ctx context.Context, conn Connection, opt aiTr
 	if err != nil {
 		return nil, err
 	}
-	return newShellTransport(ctx, client, opt.Shell, opt.Out)
+	return newShellTransport(ctx, client, opt.Shell, opt.Out, connAIShellPrelude(conn))
 }
 
 // dialAISessionClient opens the session's own client with the MCP host-key

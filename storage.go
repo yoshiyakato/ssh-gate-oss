@@ -419,6 +419,10 @@ func (s *Store) migrate() error {
 		{"agent_policies", "expires_at", `ALTER TABLE agent_policies ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0`},
 		{"connections", "credential_store", `ALTER TABLE connections ADD COLUMN credential_store TEXT NOT NULL DEFAULT 'db'`},
 		{"connections", "passphrase_saved", `ALTER TABLE connections ADD COLUMN passphrase_saved INTEGER NOT NULL DEFAULT 0`},
+		// Initial working directory and environment (phase9-ux.md u10).
+		{"connections", "work_dir", `ALTER TABLE connections ADD COLUMN work_dir TEXT NOT NULL DEFAULT ''`},
+		{"connections", "path_prepend_json", `ALTER TABLE connections ADD COLUMN path_prepend_json TEXT NOT NULL DEFAULT '[]'`},
+		{"connections", "env_json", `ALTER TABLE connections ADD COLUMN env_json TEXT NOT NULL DEFAULT '[]'`},
 		// deleted_at (ms, 0 = live): deleting from the history hides the row
 		// but keeps it as the audit record (§5.5, audit #4).
 		{"command_requests", "deleted_at", `ALTER TABLE command_requests ADD COLUMN deleted_at INTEGER NOT NULL DEFAULT 0`},
@@ -676,7 +680,7 @@ func (s *Store) recoverInterruptedRequests() error {
 
 const connectionColumns = `id, name, type, host, port, user, auth_method, credential, serial_port, baud_rate,
 	data_bits, parity, stop_bits, connect_timeout, command_timeout, tags_json, description, last_test_result, last_test_at, last_test_message, mcp_first_trust,
-	credential_store`
+	credential_store, work_dir, path_prepend_json, env_json`
 
 // credentialInKeyring reports whether conn's password lives in the
 // SecretStore. In memory this is encoded without a new Connection field: a
@@ -702,6 +706,19 @@ func keyPathOf(conn Connection) string {
 	return conn.Credential
 }
 
+// connJSONList is a string list as the JSON stored in path_prepend_json /
+// env_json (never null).
+func connJSONList(v []string) string {
+	if v == nil {
+		v = []string{}
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return "[]"
+	}
+	return string(b)
+}
+
 func (s *Store) loadConnections() ([]Connection, error) {
 	rows, err := s.db.Query(`SELECT ` + connectionColumns + ` FROM connections ORDER BY name`)
 	if err != nil {
@@ -715,10 +732,24 @@ func (s *Store) loadConnections() ([]Connection, error) {
 		var tagsJSON string
 		var firstTrust int
 		var credStore string
+		var pathJSON, envJSON string
 		if err := rows.Scan(&conn.ID, &conn.Name, &conn.Type, &conn.Host, &conn.Port, &conn.User, &conn.AuthMethod,
 			&conn.Credential, &conn.SerialPort, &conn.BaudRate, &conn.DataBits, &conn.Parity, &conn.StopBits, &conn.ConnectTimeout, &conn.CommandTimeout, &tagsJSON,
-			&conn.Description, &conn.LastTestResult, &conn.LastTestAt, &conn.LastTestMessage, &firstTrust, &credStore); err != nil {
+			&conn.Description, &conn.LastTestResult, &conn.LastTestAt, &conn.LastTestMessage, &firstTrust, &credStore,
+			&conn.WorkDir, &pathJSON, &envJSON); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal([]byte(pathJSON), &conn.PathPrepend); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(envJSON), &conn.Env); err != nil {
+			return nil, err
+		}
+		if conn.PathPrepend == nil {
+			conn.PathPrepend = []string{}
+		}
+		if conn.Env == nil {
+			conn.Env = []string{}
 		}
 		conn.Type = conn.connectionType()
 		conn.MCPFirstTrust = firstTrust != 0
@@ -764,11 +795,11 @@ func insertConnectionTx(tx *sql.Tx, conn Connection, tagsJSON string, credStore 
 		INSERT INTO connections (
 			id, name, type, host, port, user, auth_method, credential, serial_port, baud_rate,
 			data_bits, parity, stop_bits, connect_timeout, command_timeout, tags_json, description, mcp_first_trust,
-			credential_store, status, last_checked, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?)`,
+			credential_store, status, last_checked, updated_at, work_dir, path_prepend_json, env_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', '', ?, ?, ?, ?)`,
 		conn.ID, conn.Name, conn.connectionType(), conn.Host, conn.Port, conn.User, conn.AuthMethod, conn.Credential,
 		conn.SerialPort, conn.BaudRate, conn.DataBits, conn.Parity, conn.StopBits, conn.ConnectTimeout, conn.CommandTimeout, tagsJSON, conn.Description,
-		boolInt(conn.MCPFirstTrust), credStore, nowRFC3339(),
+		boolInt(conn.MCPFirstTrust), credStore, nowRFC3339(), conn.WorkDir, connJSONList(conn.PathPrepend), connJSONList(conn.Env),
 	); err != nil {
 		return err
 	}
@@ -870,12 +901,13 @@ func (s *Store) updateConnection(conn Connection) (bool, error) {
 		UPDATE connections SET
 			name = ?, type = ?, host = ?, port = ?, user = ?, auth_method = ?, credential = ?,
 			serial_port = ?, baud_rate = ?, data_bits = ?, parity = ?, stop_bits = ?, connect_timeout = ?, command_timeout = ?, tags_json = ?,
-			description = ?, mcp_first_trust = ?, credential_store = ?, passphrase_saved = ?, updated_at = ?
+			description = ?, mcp_first_trust = ?, credential_store = ?, passphrase_saved = ?, updated_at = ?,
+			work_dir = ?, path_prepend_json = ?, env_json = ?
 		WHERE id = ?`,
 		conn.Name, conn.connectionType(), conn.Host, conn.Port, conn.User, conn.AuthMethod, conn.Credential,
 		conn.SerialPort, conn.BaudRate, conn.DataBits, conn.Parity, conn.StopBits, conn.ConnectTimeout,
 		conn.CommandTimeout, string(tagsJSON), conn.Description, boolInt(conn.MCPFirstTrust), credStore, boolInt(keepPassphrase),
-		nowRFC3339(), conn.ID,
+		nowRFC3339(), conn.WorkDir, connJSONList(conn.PathPrepend), connJSONList(conn.Env), conn.ID,
 	)
 	if err != nil {
 		return false, err

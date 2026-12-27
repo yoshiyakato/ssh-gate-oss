@@ -25,6 +25,9 @@ var (
 	aiTestCdPrefix = regexp.MustCompile(`^cd -- '((?:[^']|'\\'')*)' 2>/dev/null \|\| \{ printf '\\036SGERR:%s:cwd\\036' '([0-9a-f]+)' >&2; exit 201; \}$`)
 	aiTestCdProbe  = regexp.MustCompile(`^(cd(?: [^ &]+)?) && printf '\\036SGCWD:%s:%s\\036' '([0-9a-f]+)' "\$\(pwd -P\)"$`)
 	aiTestExport   = regexp.MustCompile(`^export ([A-Za-z_][A-Za-z0-9_]*)='((?:[^']|'\\'')*)'$`)
+	// The connection's workDir and PATH lines (u10, conn_env.go).
+	aiTestConnCd   = regexp.MustCompile(`^cd -- '((?:[^']|'\\'')*)' 2>/dev/null \|\| exit 201$`)
+	aiTestConnPath = regexp.MustCompile(`^export PATH='((?:[^']|'\\'')*)':"\$PATH"$`)
 )
 
 var aiTestDirs = map[string]bool{"/": true, "/home": true, "/home/tester": true, "/tmp": true, "/var": true, "/var/www": true, "/etc": true, "/etc/nginx": true}
@@ -69,6 +72,16 @@ func runAITestSh(ch ssh.Channel) int {
 		}
 		if m := aiTestExport.FindStringSubmatch(line); m != nil {
 			env[m[1]] = aiTestUnquote(m[2])
+			continue
+		}
+		if m := aiTestConnCd.FindStringSubmatch(line); m != nil {
+			if !cd(aiTestUnquote(m[1])) {
+				return 201
+			}
+			continue
+		}
+		if m := aiTestConnPath.FindStringSubmatch(line); m != nil {
+			env["PATH"] = aiTestUnquote(m[1]) + ":" + env["PATH"]
 			continue
 		}
 		name, arg, _ := strings.Cut(line, " ")

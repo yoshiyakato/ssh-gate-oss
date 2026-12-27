@@ -255,7 +255,7 @@ func (a *App) dispatchMCP(ctx context.Context, caller mcpCaller, req rpcRequest)
 				"name":    appName,
 				"version": appVersion,
 			},
-			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。GUI で有効にしたときだけ使えます）を使います。",
+			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。人が「AI セッション」→「設定」で有効にしたときだけ使えます。list_hosts の ai_session_available で確認できます）を使います。接続先に作業フォルダ・PATH・環境変数が登録されていれば（list_hosts の cwd / path_prepend / env_names）自動で適用されるので、毎回 cd や export PATH=... を前に付ける必要はありません。",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -352,6 +352,8 @@ func (a *App) listHostsForAgent(args listHostsArgs) []map[string]any {
 	// the same per-connection view the sidebar's SessionSummary is built from.
 	terminals := a.terminalRuntime()
 	tag := strings.TrimSpace(args.Tag)
+	// The AI session switch is read once, outside a.mu (u10).
+	aiSettings := a.aiMgr().Settings()
 
 	hosts := make([]map[string]any, 0, len(conns))
 	for _, conn := range conns {
@@ -390,6 +392,14 @@ func (a *App) listHostsForAgent(args listHostsArgs) []map[string]any {
 			"open_terminals":    rt.Open,
 			"inflight":          inflight[conn.ID],
 			"pending_approvals": pending[conn.ID],
+			// u10: where commands start and what is already on PATH, so
+			// the agent need not prefix cd / export to every command.
+			// Env values are not returned (they may be secrets).
+			"cwd":                  conn.WorkDir,
+			"path_prepend":         nonNilStrings(conn.PathPrepend),
+			"env_names":            connEnvNames(conn),
+			"ai_session_available": aiSettings.Enabled,
+			"ai_session_shell":     aiSettings.Enabled && slices.Contains(aiSettings.ShellConnIDs, conn.ID),
 		}
 		// connected_since is the earliest open tab (SessionSummary's
 		// ConnectedSince); without tabs, the earliest running command.
@@ -402,6 +412,13 @@ func (a *App) listHostsForAgent(args listHostsArgs) []map[string]any {
 		hosts = append(hosts, entry)
 	}
 	return hosts
+}
+
+func nonNilStrings(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
 }
 
 func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args executeCommandArgs) (any, *rpcError) {
@@ -974,23 +991,28 @@ func mcpTools() []map[string]any {
 		"additionalProperties": false,
 	}
 	hostProps := map[string]any{
-		"name":              str("接続先名"),
-		"type":              map[string]any{"type": "string", "enum": []string{"ssh", "serial"}},
-		"executable":        boolean("MCP から実行できるか（serial は常に false）"),
-		"tags":              strArray,
-		"description":       str("接続先の説明"),
-		"connected":         boolean("ターミナルか実行中のコマンドで接続しているか"),
-		"connected_since":   str("接続開始の日時"),
-		"open_terminals":    map[string]any{"type": "integer"},
-		"inflight":          map[string]any{"type": "integer"},
-		"pending_approvals": map[string]any{"type": "integer"},
-		"in_use":            boolean("serial: このアプリのターミナルで使用中か"),
+		"name":                 str("接続先名"),
+		"type":                 map[string]any{"type": "string", "enum": []string{"ssh", "serial"}},
+		"executable":           boolean("MCP から実行できるか（serial は常に false）"),
+		"tags":                 strArray,
+		"description":          str("接続先の説明"),
+		"connected":            boolean("ターミナルか実行中のコマンドで接続しているか"),
+		"connected_since":      str("接続開始の日時"),
+		"open_terminals":       map[string]any{"type": "integer"},
+		"inflight":             map[string]any{"type": "integer"},
+		"pending_approvals":    map[string]any{"type": "integer"},
+		"in_use":               boolean("serial: このアプリのターミナルで使用中か"),
+		"cwd":                  str("コマンドと AI セッションが始まる作業フォルダ（接続先に登録された値。空ならログイン時のフォルダ＝通常はホーム）"),
+		"path_prepend":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "PATH の先頭に自動で追加されるフォルダ"},
+		"env_names":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "自動で設定される環境変数の名前（値は返しません）"},
+		"ai_session_available": boolean("ssh のみ: AI セッション（open_session / send_line）をこの接続先で使えるか。false なら人が「AI セッション」→「設定」で有効にする必要があります"),
+		"ai_session_shell":     boolean("ssh のみ: open_session の mode=shell をこの接続先で使えるか"),
 	}
 	return append([]map[string]any{
 		{
 			"name":        "list_hosts",
 			"title":       "接続先一覧",
-			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。",
+			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。cwd・path_prepend・env_names は接続先に登録された作業フォルダと環境で、execute_command と AI セッションには自動で適用されるため、毎回 cd や export PATH=... を前に付ける必要はありません。ai_session_available が true なら、cd や環境変数を保ったまま複数行を送る AI セッション（open_session）を使えます。",
 			"annotations": map[string]any{"title": "接続先一覧", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -1007,7 +1029,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":         "execute_command",
 			"title":        "コマンド実行を要求",
-			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。",
+			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。コマンドは接続先に登録された作業フォルダ（list_hosts の cwd）で、登録された PATH・環境変数を設定してから実行されます（cd や export を毎回前に付ける必要はありません。移動できないときは実行せず終了コード 201）。同じ接続先で何段も続ける作業は、ai_session_available が true なら open_session / send_line の方が向いています。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。",
 			"annotations":  map[string]any{"title": "コマンド実行を要求", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true},
 			"inputSchema":  executeSchema,
 			"outputSchema": object(executeProps),

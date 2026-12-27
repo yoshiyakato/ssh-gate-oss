@@ -58,6 +58,11 @@ policy:
   defaultConnectTimeout: 10
   defaultCommandTimeout: 30
 
+aiSession:                        # 省略時は DB の値（初期値は無効）
+  # AI セッション（open_session / send_line）を使えるようにする。Web 画面の
+  # 「AI セッション」→「設定」→「AI セッションを有効にする」と同じ
+  enabled: false
+
 secrets:
   # keychain（既定）: OS のキーチェーン。無ければパスワードは保存できない（鍵認証・ssh-agent は使える）
   # file:     <dataDir>/secrets.json（0600、暗号化なし）。キーチェーンの無い Linux サーバー向け
@@ -82,6 +87,13 @@ connections:
     connectTimeout: 10
     commandTimeout: 30
     mcpFirstTrust: false
+    # MCP のコマンドと AI セッションの作業フォルダ・PATH・環境変数（ssh のみ）。
+    # エージェントは list_hosts の cwd で確認でき、毎回 cd や export を付けずに済む。
+    # 値は DB に平文で入るので、パスワードやトークンは書かない
+    # workDir: ~/app              # / で始まる絶対パスか ~/...
+    # pathPrepend: [/usr/local/go/bin, ~/.cargo/bin]
+    # env:
+    #   LANG: C.UTF-8
 
   - name: legacy-db
     type: ssh

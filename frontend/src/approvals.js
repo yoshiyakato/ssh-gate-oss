@@ -41,6 +41,8 @@ export const APPROVALS_I18N = {
     'appr.target.resolvedBy.name': '接続先名（IDの無い古い要求）',
     'appr.target.requested': '要求時の実行先',
     'appr.target.current': '現在の実行先',
+    'appr.target.workDir': '作業フォルダ',
+    'appr.target.env': '追加の PATH・環境変数',
     'appr.target.noFp': '記録なし',
     'appr.target.hostKey': 'ホスト鍵の指紋',
     'appr.target.hostKeyUnknown': '未登録（GUIから初めて接続したときに記録されます）',
@@ -94,6 +96,8 @@ export const APPROVALS_I18N = {
     'appr.target.resolvedBy.name': 'Connection name (older request without an ID)',
     'appr.target.requested': 'Target when requested',
     'appr.target.current': 'Target now',
+    'appr.target.workDir': 'Working directory',
+    'appr.target.env': 'Added PATH / variables',
     'appr.target.noFp': 'Not recorded',
     'appr.target.hostKey': 'Host key fingerprint',
     'appr.target.hostKeyUnknown': 'Not trusted yet (recorded the first time you connect from the GUI)',
@@ -680,6 +684,16 @@ export function targetPanel(requestId, target, t) {
   return panel;
 }
 
+// envRows shows the connection's workDir / PATH / variable names (u10) the
+// command runs with; the approver sees them next to the target.
+function envRows(target, row, t) {
+  const rows = [];
+  if (target.workDir) rows.push(...row(t('appr.target.workDir'), el('code', { class: 'approval-workdir', text: target.workDir })));
+  const env = [...(target.pathPrepend ?? []).map((p) => `PATH+=${p}`), ...(target.envNames ?? [])];
+  if (env.length) rows.push(...row(t('appr.target.env'), el('code', { class: 'approval-env', text: env.join(', ') })));
+  return rows;
+}
+
 function fillTargetPanel(panel, target, t) {
   const children = [el('h5', { class: 'fw-bold', text: t('appr.target.title') })];
   if (!target) {
@@ -711,6 +725,7 @@ function fillTargetPanel(panel, target, t) {
       row(t('appr.target.resolvedBy'), resolvedByLabel(target.resolvedBy, t)),
       row(t('appr.target.requested'), fp(target.requestedFp, 'approval-fp-requested')),
       row(t('appr.target.current'), fp(target.currentFp, `approval-fp-current${target.fpChanged ? ' text-danger fw-bold' : ''}`)),
+      ...envRows(target, row, t),
       hostKey));
   }
   panel.replaceChildren(...children);

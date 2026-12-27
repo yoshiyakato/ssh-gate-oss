@@ -250,6 +250,11 @@ type ApprovalTarget struct {
 	Executable    bool        `json:"executable"`
 	HostKey       HostKeyInfo `json:"hostKey"`
 	Message       string      `json:"message"`
+	// The connection's working directory and environment (u10) the
+	// command will run with; values of Env are not shown, only names.
+	WorkDir     string   `json:"workDir"`
+	PathPrepend []string `json:"pathPrepend"`
+	EnvNames    []string `json:"envNames"`
 }
 
 // GetApprovalTarget resolves a request's execution target for the approval
@@ -289,6 +294,9 @@ func (a *App) GetApprovalTarget(id string) ApprovalTarget {
 		if info, err := a.hostKeyFingerprint(conn.ID); err == nil {
 			target.HostKey = info
 		}
+		target.WorkDir = conn.WorkDir
+		target.PathPrepend = append([]string{}, conn.PathPrepend...)
+		target.EnvNames = connEnvNames(conn)
 	}
 	return target
 }
@@ -820,7 +828,10 @@ func (a *App) executeSSH(parent context.Context, conn Connection, command string
 	if outputCap <= 0 {
 		outputCap = defaultOutputCap
 	}
-	res, err := runSSHCommand(ctx, conn, command, outputCap, strictHostKey)
+	// The connection's workDir / PATH / env (u10) go in front of the
+	// command here, after approval and risk scoring, which saw only the
+	// agent's command; the person who registered the connection set them.
+	res, err := runSSHCommand(ctx, conn, wrapCommandForConn(conn, command), outputCap, strictHostKey)
 	if err != nil && !isExitError(err) {
 		return res, a.withStopCause(parent, err)
 	}

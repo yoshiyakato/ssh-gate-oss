@@ -203,6 +203,12 @@ function tagList(value) {
   return items.map((tag) => String(tag ?? '').trim()).filter(Boolean);
 }
 
+// trimmedList is a string list without blank entries, for comparing the
+// workDir / PATH / env fields (u10) the way the backend saves them.
+function trimmedList(value) {
+  return (Array.isArray(value) ? value : []).map((v) => String(v ?? '').trim()).filter(Boolean);
+}
+
 // editableSnapshot normalizes the user-editable fields of a connection so two
 // values can be compared with JSON equality. Fields that do not apply to the
 // transport are left out, and so is a stored password, which the backend
@@ -222,6 +228,9 @@ export function editableSnapshot(conn) {
     snap.serialPort = text(conn?.serialPort);
     snap.baudRate = num(conn?.baudRate);
   } else {
+    snap.workDir = text(conn?.workDir);
+    snap.pathPrepend = trimmedList(conn?.pathPrepend);
+    snap.env = trimmedList(conn?.env);
     snap.host = text(conn?.host);
     snap.user = text(conn?.user);
     snap.authMethod = text(conn?.authMethod);

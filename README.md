@@ -77,12 +77,16 @@ go test ./...   # バックエンドのテスト
 
 | ツール | 役割 |
 |---|---|
-| `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別） |
+| `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別。作業フォルダ `cwd`・AI セッションを使えるか `ai_session_available` も返す） |
 | `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可） |
 | `request_command_execution` | 同上 |
 | `get_command_history` | 承認キューと履歴を取得 |
 
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
+
+接続先の編集画面の「AI からのコマンドの実行環境」で、作業フォルダ・PATH に足すフォルダ・環境変数を登録できます（GUI とヘッドレス版の Web 画面のどちらでも、設定ファイルでは `workDir` / `pathPrepend` / `env`）。MCP のコマンドと AI セッションはそこで始まるので、エージェントが毎回 `cd` や `export PATH=...` を付ける必要はありません。
+
+cd や環境変数を保ったまま複数行を送る AI セッション（`open_session` / `send_line` ほか）は既定で無効です。使うときは人が「AI セッション」→「設定」→「AI セッションを有効にする」で有効にします（ヘッドレス版の設定ファイルでは `aiSession.enabled: true`）。
 
 ---
 
