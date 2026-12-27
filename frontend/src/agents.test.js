@@ -111,6 +111,18 @@ describe('AGENTS_I18N', () => {
   });
 });
 
+describe('reissue confirmation', () => {
+  // The old token keeps working during the grace period; only Revoke is immediate.
+  it('mentions the grace period and points to Revoke', () => {
+    expect(AGENTS_I18N.ja['agents.confirm.reissue.body']).toContain('猶予');
+    expect(AGENTS_I18N.ja['agents.confirm.reissue.body']).toContain('失効');
+    expect(AGENTS_I18N.ja['agents.confirm.reissue.body']).not.toContain('すぐに使えなくなります');
+    expect(AGENTS_I18N.en['agents.confirm.reissue.body']).toContain('grace period');
+    expect(AGENTS_I18N.en['agents.confirm.reissue.body']).toContain('Revoke');
+    expect(AGENTS_I18N.en['agents.confirm.reissue.body']).not.toContain('stops working immediately');
+  });
+});
+
 describe('pure helpers', () => {
   it('classifies grants', () => {
     expect(bypassStatus(policy('a'), NOW)).toBe('active');

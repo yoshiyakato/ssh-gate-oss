@@ -88,6 +88,7 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 | Web 管理画面の管理トークン（headless） | `ssh-gete --print-admin-token` |
 
 - トークンを作り直しても、前のトークンは「作り直し後の旧トークン猶予」（既定 10 分）の間は使えます。その間に設定を差し替えてください。
+- **漏れたトークンをすぐ止めたいときは作り直しでは足りません。** エージェントトークンは「失効」を使ってください。共有 Bearer トークンには失効が無いので、先に猶予を 0 にして保存してから作り直してください。
 - 401 の応答には理由（`token_mismatch` / `token_rotated` / `token_revoked` など）と、このサーバーの待受ポートが入ります。`token_mismatch` のときは、別のポートで動く別の ssh-gete に向けていないかを確かめてください。
 
 提供ツール：

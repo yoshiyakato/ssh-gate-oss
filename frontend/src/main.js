@@ -960,6 +960,7 @@ function renderSettings() {
               ${checkCol(t('mcp.requireApprovalWriteOp'), 'requireApprovalWriteOp', mcp.requireApprovalWriteOp)}
               ${readonlyCol(t('mcp.configPath'), mcp.configPath, 'col-12')}
             </div>
+            <p class="form-text mt-2 mb-0" id="mcp-grace-leak">${escapeHtml(t('mcpcmd.graceLeak'))}</p>
             ${mcp.bypassAllowed ? '' : `
             <div class="alert alert-warning mt-3 mb-0 d-flex align-items-center justify-content-between gap-3">
               <span>${escapeHtml(t('mcp.bypassOff'))}</span>

@@ -46,6 +46,11 @@ func unauthorizedReason(t *testing.T, app *App, auth string) (string, map[string
 		t.Fatalf("401 body: %s", rec.Body.String())
 	}
 	reason, _ := resp.Error.Data["reason"].(string)
+	// RFC 6750 3.1: an error code only when credentials were sent.
+	hasErr := strings.Contains(rec.Header().Get("WWW-Authenticate"), "error=")
+	if hasErr != (reason != authMissing) {
+		t.Fatalf("reason %q: WWW-Authenticate %q", reason, rec.Header().Get("WWW-Authenticate"))
+	}
 	return reason, resp.Error.Data, resp.Error.Message
 }
 

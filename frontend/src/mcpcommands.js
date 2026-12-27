@@ -36,6 +36,7 @@ export const MCPCMD_I18N = {
     'mcpcmd.agentPlaceholder': '<エージェント名>',
     'mcpcmd.grace': '作り直し後の旧トークン猶予（分・0 で無効）',
     'mcpcmd.graceUntil': '前の共有トークンは {time} まで使えます（猶予中）。それまでにエージェントの設定を差し替えてください。',
+    'mcpcmd.graceLeak': '共有トークンを発行し直しても、前のトークンは猶予の間まだ使えます。漏れたトークンをすぐに止めるには、先に猶予を 0 にして保存してから発行し直してください（エージェントトークンは「失効」ですぐ止まります）。',
   },
   en: {
     'mcpcmd.cardTitle': 'Connect an agent',
@@ -57,6 +58,7 @@ export const MCPCMD_I18N = {
     'mcpcmd.agentPlaceholder': '<agent name>',
     'mcpcmd.grace': 'Grace for the replaced token (minutes, 0 = off)',
     'mcpcmd.graceUntil': 'The previous shared token works until {time} (grace period). Update your agents before then.',
+    'mcpcmd.graceLeak': 'Re-issuing the shared token leaves the previous one usable during the grace period. To cut off a leaked token at once, set the grace to 0 and save before re-issuing (agent tokens stop at once with Revoke).',
   },
 };
 

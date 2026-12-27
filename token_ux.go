@@ -312,7 +312,12 @@ func (a *App) writeMCPUnauthorized(w http.ResponseWriter, r *http.Request, setti
 	reason := a.mcpAuthFailure(r)
 	message := mcpAuthMessage(reason, settings)
 	log.Printf("mcp: 401 %s from %s %s", reason, remoteHostForLog(r), settings.MCPPath)
-	w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gete", error="invalid_token", error_description="`+reason+`"`)
+	// RFC 6750 3.1: no error code when the request carried no credentials.
+	if reason == authMissing {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gete"`)
+	} else {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="ssh-gete", error="invalid_token", error_description="`+reason+`"`)
+	}
 	resp := rpcErrorResponse(nil, -32001, "unauthorized: "+message)
 	resp.Error.Data = map[string]any{
 		"reason":   reason,

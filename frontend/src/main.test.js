@@ -422,6 +422,8 @@ describe('main.js integration', () => {
     expect(document.querySelector('[data-token-kind="admin"] [data-os="linux"] code').textContent).toContain('--print-admin-token');
     expect(document.querySelector('#mcp-form [name="tokenGraceMinutes"]').value).toBe('10');
     expect(document.querySelector('#mcp-grace-note')).not.toBeNull();
+    // Re-issuing does not cut a leaked token off at once; the page says how to.
+    expect(document.querySelector('#mcp-grace-leak').textContent).toContain('猶予を 0');
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     await click('#copy-claude-add');
