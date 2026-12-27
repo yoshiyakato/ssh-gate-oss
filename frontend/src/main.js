@@ -166,6 +166,8 @@ const state = {
     // Per-agent tokens (no secrets): approvals.js reads them to tell
     // whether an agent can use an approval bypass.
     agentTokens: [],
+    // Active connection auto-approvals (u03).
+    connAutoApprovals: [],
     // Always the latest poll: the sidebar's MCP block reads it.
     mcp: {},
     storageError: '',
@@ -765,6 +767,8 @@ async function fetchData({ silent = false } = {}) {
   state.data.requests = next.requests ?? [];
   state.data.agentPolicies = next.agentPolicies ?? [];
   state.data.agentTokens = next.agentTokens ?? [];
+  // u03: active connection auto-approvals (approvals.js lists them).
+  state.data.connAutoApprovals = next.connAutoApprovals ?? [];
   state.data.mcp = next.mcp ?? {};
   if (!protectSettings) state.settingsMcp = state.data.mcp;
   state.data.storageError = next.storageError ?? '';

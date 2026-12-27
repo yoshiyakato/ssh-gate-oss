@@ -79,11 +79,16 @@ var webCallable = map[string]callSpec{
 	"SendTerminalInput": {},
 
 	// Approvals.
-	"ApproveCommand":               {Audit: true, Target: webArgStr(0), Detail: webCommandDigest(1)},
-	"ApproveCommandConfirmed":      {Audit: true, Target: webArgStr(0), Detail: webCommandDigest(1)},
-	"ApproveCommandAndBypassAgent": {Audit: true, Target: webArgStr(0), Detail: webCommandDigest(1)},
-	"RejectCommand":                {Audit: true, Target: webArgStr(0)},
-	"DeleteCommandRequest":         {Audit: true, Target: webArgStr(0)},
+	"ApproveCommand":                 {Audit: true, Target: webArgStr(0), Detail: webCommandDigest(1)},
+	"ApproveCommandConfirmed":        {Audit: true, Target: webArgStr(0), Detail: webCommandDigest(1)},
+	"ApproveCommandAndBypassAgent":   {Audit: true, Target: webArgStr(0), Detail: webCommandDigest(1)},
+	"ApproveCommandWithAutoApproval": {Audit: true, Target: webArgStr(0), Detail: webAutoApprovalDetail},
+	"RejectCommand":                  {Audit: true, Target: webArgStr(0)},
+	// Connection auto-approvals (u03).
+	"ListConnAutoApprovals":      {},
+	"RevokeConnAutoApproval":     {Audit: true, Target: webArgStr(0)},
+	"RevokeAllConnAutoApprovals": {Audit: true},
+	"DeleteCommandRequest":       {Audit: true, Target: webArgStr(0)},
 
 	// Connections.
 	"SaveConnection":                   {Audit: true, Target: webConnTarget, Detail: webConnDetail, diff: webConnDiff},
@@ -763,6 +768,16 @@ func webCommandDigest(i int) func([]json.RawMessage) string {
 		sum := sha256.Sum256([]byte(cmd))
 		return "command_sha256=" + hex.EncodeToString(sum[:]) + " command_len=" + strconv.Itoa(len(cmd))
 	}
+}
+
+// webAutoApprovalDetail is the command digest plus the auto-approval hours
+// (u03).
+func webAutoApprovalDetail(args []json.RawMessage) string {
+	var hours int
+	if len(args) > 2 {
+		_ = json.Unmarshal(args[2], &hours)
+	}
+	return webCommandDigest(1)(args) + " auto_hours=" + strconv.Itoa(hours)
 }
 
 func webArgConnection(args []json.RawMessage) Connection {
