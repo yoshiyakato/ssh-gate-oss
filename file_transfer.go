@@ -303,23 +303,18 @@ func (a *App) maxTransferBytes() int64 {
 }
 
 // transferAgent applies execute_command's agent name rules (agent token,
-// N14) to a transfer.
-func (a *App) transferAgent(caller mcpCaller, declared string) (string, any, *rpcError) {
-	agentName := strings.TrimSpace(declared)
-	if caller.Agent != "" {
-		if agentName == "" {
-			agentName = caller.Agent
-		} else if agentName != caller.Agent {
-			return "", toolError("unauthorized_bypass", "agent_name does not match the agent token", nil), nil
-		}
-	}
+// N14) to a transfer. With an agent token, a different agent_name is replaced
+// by the token's name with a warning, as for execute_command (u08); a
+// transfer is always queued for a human anyway.
+func (a *App) transferAgent(caller mcpCaller, declared string) (string, string, any, *rpcError) {
+	agentName, warning := resolveTokenAgentName(caller, declared)
 	if agentName == "" {
-		return "", nil, invalidParams("agent_name is required")
+		return "", "", nil, invalidParams("agent_name is required")
 	}
 	if caller.Agent == "" && a.agentHasToken(agentName) {
-		return "", toolError("unauthorized_bypass", "this agent_name has its own agent token; authenticate with that token", nil), nil
+		return "", "", toolError("unauthorized_bypass", "this agent_name has its own agent token; authenticate with that token", nil), nil
 	}
-	return agentName, nil, nil
+	return agentName, warning, nil, nil
 }
 
 func (a *App) putFileTool(caller mcpCaller, args putFileArgs) (any, *rpcError) {
@@ -358,12 +353,13 @@ func (a *App) putFileTool(caller mcpCaller, args putFileArgs) (any, *rpcError) {
 	if args.TimeoutSeconds < 0 || args.TimeoutSeconds > 3600 {
 		return nil, invalidParams("timeout_seconds must be 1-3600")
 	}
-	agentName, refused, rpcErr := a.transferAgent(caller, args.AgentName)
+	agentName, warning, refused, rpcErr := a.transferAgent(caller, args.AgentName)
 	if rpcErr != nil || refused != nil {
 		return refused, rpcErr
 	}
 	transfer := &FileTransfer{Direction: transferPut, Path: args.Path, Size: int64(len(content)), SHA256: digest, Overwrite: args.Overwrite}
-	return a.queueTransfer(agentName, args.Host, args.Reason, args.ClientRequestID, args.TimeoutSeconds, transfer, content)
+	result, rpcErr := a.queueTransfer(agentName, args.Host, args.Reason, args.ClientRequestID, args.TimeoutSeconds, transfer, content)
+	return withToolWarning(result, warning), rpcErr
 }
 
 func (a *App) getFileTool(caller mcpCaller, args getFileArgs) (any, *rpcError) {
@@ -385,12 +381,13 @@ func (a *App) getFileTool(caller mcpCaller, args getFileArgs) (any, *rpcError) {
 	if args.TimeoutSeconds < 0 || args.TimeoutSeconds > 3600 {
 		return nil, invalidParams("timeout_seconds must be 1-3600")
 	}
-	agentName, refused, rpcErr := a.transferAgent(caller, args.AgentName)
+	agentName, warning, refused, rpcErr := a.transferAgent(caller, args.AgentName)
 	if rpcErr != nil || refused != nil {
 		return refused, rpcErr
 	}
 	transfer := &FileTransfer{Direction: transferGet, Path: args.Path, MaxBytes: args.MaxBytes}
-	return a.queueTransfer(agentName, args.Host, args.Reason, args.ClientRequestID, args.TimeoutSeconds, transfer, nil)
+	result, rpcErr := a.queueTransfer(agentName, args.Host, args.Reason, args.ClientRequestID, args.TimeoutSeconds, transfer, nil)
+	return withToolWarning(result, warning), rpcErr
 }
 
 // transferCommand is the one-line summary stored as the request's command
@@ -740,7 +737,7 @@ func fileTransferTools(executeProps map[string]any) []map[string]any {
 		props["host"] = str("接続先名（list_hosts の name）。SSH の接続先だけ")
 		props["path"] = map[string]any{"type": "string", "maxLength": maxRemotePathLen, "description": "接続先のファイルのパス。絶対パスか、SFTP のログインディレクトリからの相対パス。「..」・「\\」・制御文字・先頭の「~」・末尾の「/」は使えません"}
 		props["reason"] = str("理由（承認者に表示されます）")
-		props["agent_name"] = str("要求元エージェント名（エージェント用トークンで認証した場合は省略可）")
+		props["agent_name"] = str("要求元エージェント名（エージェント用トークンで認証した場合は省略可。トークンの名前と違う値はトークン側の名前に置き換えて warning を返します）")
 		props["client_request_id"] = map[string]any{"type": "string", "maxLength": maxClientRequestIDLen, "description": "冪等キー。同じ agent_name と値での再送は既存の request_id を返します（24時間）"}
 		props["timeout_seconds"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 3600, "description": "転送のタイムアウト（省略時は接続先のコマンドタイムアウト）"}
 		return props

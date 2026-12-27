@@ -193,13 +193,14 @@ func (a *App) resubmitRequestTool(caller mcpCaller, args resubmitArgs) (any, *rp
 	if err != nil {
 		return nil, invalidParams(err.Error())
 	}
-	agentName := strings.TrimSpace(args.AgentName)
-	if caller.Agent != "" {
-		if agentName != "" && agentName != caller.Agent {
-			return toolError("unauthorized_bypass", "agent_name does not match the agent token", nil), nil
-		}
-		agentName = caller.Agent
-	}
+	// With an agent token a different agent_name is replaced by the token's
+	// name with a warning (u08); a resubmission always waits for a human.
+	agentName, warning := resolveTokenAgentName(caller, args.AgentName)
+	result, rpcErr := a.resubmitRequestAs(caller, args, origID, requested, agentName)
+	return withToolWarning(result, warning), rpcErr
+}
+
+func (a *App) resubmitRequestAs(caller mcpCaller, args resubmitArgs, origID string, requested time.Duration, agentName string) (any, *rpcError) {
 
 	// Serialize resubmissions of one request so a retry cannot queue twice.
 	unlock := a.mcpRuntime.lockKey("resubmit\x00" + origID)

@@ -293,3 +293,4 @@ MCP の結果の読み方（`outcome` / `exit_code` / `isError`）は GUI 版と
 | Docker で「ロックを取れません」や EACCES で止まる | `/data` に bind mount したホストのディレクトリが uid 65532 のものか |
 | タブを増やすと固まる | 平文 HTTP の同時接続数の制限。TLS にする |
 | MCP クライアントが 401 になる | 応答の `error.data.reason`。`token_mismatch` なら接続 URL のポートが待受ポート（`error.data.port`）と同じか・別の ssh-gete のトークンでないか、`token_rotated` / `token_revoked` なら `--print-mcp-token` / `--issue-agent-token` で今のトークンを出して差し替える |
+| MCP の結果に `warning`（agent_name does not match the agent token）が出る | エージェント用トークンの名前と `agent_name` が違う。要求はトークン側の名前で承認キューに入っている。`agent_name` を省略するかトークン名に揃えると承認省略も効く（GUI 版も同じ） |

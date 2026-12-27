@@ -100,3 +100,41 @@ func TestResubmitRefusesFileTransfer(t *testing.T) {
 		}
 	}
 }
+
+// TestAgentTokenMismatchOnTransferAndResubmit: put_file / get_file (u04) and
+// resubmit_request (u05) follow u08: with an agent token a different
+// agent_name is replaced by the token's name with a warning instead of an
+// error. Both always wait for a human.
+func TestAgentTokenMismatchOnTransferAndResubmit(t *testing.T) {
+	app := newTestApp(t)
+	enableBearer(t, app)
+	srv := newSSHTestServer(t)
+	addTrustedConnection(t, app, srv.Connection("lab"))
+	token := issueAgentToken(t, app, "trusted")
+
+	out, isErr := callToolAuth(t, app, token, "get_file", `{"host":"lab","path":"/a.txt","agent_name":"claude-code"}`)
+	if isErr || out["state"] != statePending || out["requested_by"] != "trusted" {
+		t.Fatalf("get_file: %v", out)
+	}
+	if w, _ := out["warning"].(string); !strings.Contains(w, `"trusted"`) || !strings.Contains(w, `"claude-code"`) {
+		t.Fatalf("get_file warning: %v", out)
+	}
+	out, isErr = callToolAuth(t, app, token, "put_file", `{"host":"lab","path":"/b.txt","content":"x","agent_name":"claude-code"}`)
+	if isErr || out["state"] != statePending || out["requested_by"] != "trusted" || out["warning"] == nil {
+		t.Fatalf("put_file: %v", out)
+	}
+
+	out, _ = callToolAuth(t, app, token, "execute_command", `{"host":"lab","command":"uptime","approval_ttl":"1h"}`)
+	id := out["request_id"].(string)
+	expireByClock(app, 2*time.Hour)
+	res, isErr := callToolAuth(t, app, token, "resubmit_request", `{"request_id":"`+id+`","agent_name":"claude-code"}`)
+	if isErr || res["state"] != statePending || res["resubmitted_from"] != id {
+		t.Fatalf("resubmit: %v", res)
+	}
+	if w, _ := res["warning"].(string); !strings.Contains(w, `"trusted"`) {
+		t.Fatalf("resubmit warning: %v", res)
+	}
+	if len(srv.Execs()) != 0 {
+		t.Fatalf("ran without approval: %v", srv.Execs())
+	}
+}
