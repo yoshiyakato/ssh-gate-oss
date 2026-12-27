@@ -424,7 +424,10 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 		// never approval-bypassed: it is queued for a human, who sees it.
 		args.ForceQueue = true
 		result, rpcErr := a.executeCommandToolAs(ctx, caller, args, agentName)
-		return withToolWarning(result, warning+"; because of the mismatch the request was queued for human approval (no approval bypass)"), rpcErr
+		if newlyQueued(result) {
+			warning += "; because of the mismatch the request was queued for human approval (no approval bypass)"
+		}
+		return withToolWarning(result, warning), rpcErr
 	}
 	return a.executeCommandToolAs(ctx, caller, args, agentName)
 }
@@ -443,6 +446,21 @@ func resolveTokenAgentName(caller mcpCaller, declared string) (name string, warn
 	}
 	return caller.Agent, fmt.Sprintf("agent_name %q does not match the agent token; used the token's name %q instead (omit agent_name or set it to %q)",
 		declared, caller.Agent, caller.Agent)
+}
+
+// newlyQueued reports whether an execute_command result (with ForceQueue)
+// created a new pending request: not an error and not a deduplicated answer
+// for an earlier client_request_id, which may have run without approval.
+func newlyQueued(result any) bool {
+	m, ok := result.(map[string]any)
+	if !ok || m["isError"] == true {
+		return false
+	}
+	value, ok := m["structuredContent"].(map[string]any)
+	if !ok {
+		return false
+	}
+	return value["deduplicated"] != true
 }
 
 // withToolWarning adds a "warning" field to a tool result built by

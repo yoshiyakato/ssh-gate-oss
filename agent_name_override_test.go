@@ -58,6 +58,9 @@ func TestAgentTokenMismatchedNameIsOverwrittenWithWarning(t *testing.T) {
 		if out["state"] != statePending || out["auto_executed"] == true {
 			t.Fatalf("%s: a mismatched name must be queued, not bypassed: %v", tool, out)
 		}
+		if !strings.Contains(w, "queued for human approval") {
+			t.Fatalf("%s: a newly queued request should say so: %q", tool, w)
+		}
 	}
 	if execs := srv.Execs(); len(execs) != 0 {
 		t.Fatalf("mismatched request ran without approval: %v", execs)
@@ -67,6 +70,23 @@ func TestAgentTokenMismatchedNameIsOverwrittenWithWarning(t *testing.T) {
 	out, isErr := callToolAuth(t, app, token, "execute_command", `{"host":"nowhere","command":"echo hi","agent_name":"claude-code"}`)
 	if !isErr || out["error_kind"] != "host_not_found" || out["warning"] == nil {
 		t.Fatalf("host_not_found with mismatch: %v", out)
+	}
+	if w, _ := out["warning"].(string); strings.Contains(w, "queued") {
+		t.Fatalf("an error must not claim the request was queued: %q", w)
+	}
+
+	// A deduplicated answer (earlier request, run without approval) must not
+	// claim it was queued because of the mismatch.
+	out, _ = callToolAuth(t, app, token, "execute_command", `{"host":"lab","command":"echo dup","agent_name":"trusted","client_request_id":"dup-1"}`)
+	if out["auto_executed"] != true {
+		t.Fatalf("matching name with id: %v", out)
+	}
+	out, _ = callToolAuth(t, app, token, "execute_command", `{"host":"lab","command":"echo dup","agent_name":"claude-code","client_request_id":"dup-1"}`)
+	if out["deduplicated"] != true || out["warning"] == nil {
+		t.Fatalf("dedup with mismatch: %v", out)
+	}
+	if w, _ := out["warning"].(string); strings.Contains(w, "queued") {
+		t.Fatalf("a deduplicated answer must not claim it was queued: %q", w)
 	}
 
 	// A matching (or omitted) name has no warning and still bypasses.
@@ -84,8 +104,8 @@ func TestAgentTokenMismatchedNameIsOverwrittenWithWarning(t *testing.T) {
 		t.Fatalf("history warning=%q", w)
 	}
 	reqs, _ := out["requests"].([]any)
-	if len(reqs) != 3 {
-		t.Fatalf("history should list the token's 3 requests: %v", out)
+	if len(reqs) != 4 {
+		t.Fatalf("history should list the token's 4 requests: %v", out)
 	}
 	out, _ = callToolAuth(t, app, token, "get_command_history", `{}`)
 	if out["warning"] != nil || out["agent"] != "trusted" {
