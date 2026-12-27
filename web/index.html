@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title id="page-title">SSH GATE — Human-in-the-loop SSH MCP Server（ssh-gete）</title>
-<meta id="page-desc" name="description" content="SSH GATE（ssh-gete）は、AI エージェントの SSH コマンドを人間の承認で通す human-in-the-loop な MCP サーバー。要求は既定で承認キューに並び、承認されてはじめて実行。自動で通すのは人が期限付きで許したときだけの、ローカル完結のデスクトップアプリ。SSH／シリアルの対話ターミナルも内蔵。" />
+<title id="page-title">SSH GATE — Human-in-the-loop SSH MCP Server（ssh-gate）</title>
+<meta id="page-desc" name="description" content="SSH GATE（ssh-gate）は、AI エージェントの SSH コマンドを人間の承認で通す human-in-the-loop な MCP サーバー。要求は既定で承認キューに並び、承認されてはじめて実行。自動で通すのは人が期限付きで許したときだけの、ローカル完結のデスクトップアプリ。SSH／シリアルの対話ターミナルも内蔵。" />
 <meta property="og:title" content="SSH GATE — Human-in-the-loop SSH MCP Server" />
 <meta property="og:description" content="AI が求め、人間が通す。エージェントのコマンドは既定で承認キューに並び、人間の承認ではじめて実機に届く。ローカル完結の SSH ゲートウェイ。" />
 <meta property="og:image" content="assets/ssh-gate-logo.png" />
@@ -260,7 +260,7 @@
       <p class="lead" data-i18n="hero.lead">
         <strong style="color:#fff">何でも出来るからこそ、暴走させない。行動の履歴は、きっちり残す。</strong>
         エージェントの要求は<strong style="color:#fff">承認キュー</strong>に並び、人間が通してはじめて実機へ。実行はすべて<strong style="color:#fff">監査ログ</strong>に残ります。
-        <strong style="color:#fff">SSH GATE</strong>（<code>ssh-gete</code>）は、ローカルで完結する human-in-the-loop な SSH ゲートウェイです。
+        <strong style="color:#fff">SSH GATE</strong>（<code>ssh-gate</code>）は、ローカルで完結する human-in-the-loop な SSH ゲートウェイです。
       </p>
       <div class="cta-row">
         <a class="btn btn-gold" href="#download">
@@ -404,7 +404,7 @@
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d1.h">ブラウザ経由の攻撃を遮断</h4><p data-i18n="v1.d1.p">悪意ある Web ページから localhost の MCP へ要求を送り込む経路を塞ぎます。<code>Origin</code> ヘッダ付きの要求は既定で拒否（403）、<code>Host</code> はポート番号まで照合（DNS rebinding 対策）、POST は <code>application/json</code> 以外を拒否。127.0.0.1 以外で待ち受けるには Bearer 認証が必須です。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d3.h">承認省略は専用トークンだけ、High は既定でキューへ</h4><p data-i18n="v1.d3.p">エージェント名を名乗るだけでも、共有の Bearer トークンでも、承認省略は使えません。効くのは、そのエージェント専用のトークン（発行時に一度だけ表示し、保存するのはハッシュだけ）で MCP を呼んだときだけです。承認省略には期限（承認画面から付けたときは 8 時間）、上限のリスク（Low か Medium）、対象の接続先を持たせられ、<strong>High リスクは承認キュー</strong>に入ります。上限が Low か Medium の承認省略では、既定の設定で <code>sudo</code> を含むコマンド、本番タグ（<code>prod</code> など）の接続先、Low 以外のコマンドも承認が必要です。例外は、人が上限をあえて High に上げたときです。このときは High に加えて sudo・本番タグ・書き込み系の承認必須ルールも効かず、期限内はその接続先のほぼすべての命令が承認なしで走ります（毎回承認が残るのは、ファイルの受け渡しと、adb のインストール・アンインストール・ゲート PC からの送り込みだけです）。v1.04 の接続先の自動通過は別の仕組みで、トークンを見ません（どのトークンから来た要求にも効きます）。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d11.h">リスク判定は許可リスト方式</h4><p data-i18n="v1.d11.p">Low になるのは、許可リストにある読み取り専用のコマンドを、素の引数か単一引用符で囲んだ引数で呼んだときだけです。エスケープ、変数の展開、リダイレクト、制御文字や見えない文字、インタプリタに渡すコードなど、読み切れない書き方は High にします。<code>env</code>・<code>nice</code>・<code>setsid</code> などの前置きや、引用符の中・オプションの値に隠した命令も、中身で判定します。別のプログラムを起動するオプション（<code>ssh -o ProxyCommand</code>、<code>git -c core.pager</code>、<code>man --pager</code> など）と、引用符の中に <code>|</code>・<code>;</code>・<code>&amp;</code> などを含む一部の引数（例：<code>jq '.a | .b'</code>）は High です。<code>;</code>・<code>&amp;&amp;</code>・<code>|</code> でつないだコマンドは1つずつ判定し、いちばん高いリスクを採ります。許可リストにも危険なコマンドの一覧にも無いものは Medium です。</p></div></li>
-        <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d10.h">ホスト鍵の検証（TOFU）</h4><p data-i18n="v1.d10.p">初めて接続するホストの鍵は、人が画面から接続テストをしたときに ssh-gete 専用の known_hosts（0600）へ記録し、指紋を表示します。エージェント（MCP）からは、記録の無いホストに接続しません。鍵が記録と違えば、どの経路でも接続を拒否します。厳格モードでは <code>~/.ssh/known_hosts</code> も信頼し、新しい鍵は記録しません。</p></div></li>
+        <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d10.h">ホスト鍵の検証（TOFU）</h4><p data-i18n="v1.d10.p">初めて接続するホストの鍵は、人が画面から接続テストをしたときに ssh-gate 専用の known_hosts（0600）へ記録し、指紋を表示します。エージェント（MCP）からは、記録の無いホストに接続しません。鍵が記録と違えば、どの経路でも接続を拒否します。厳格モードでは <code>~/.ssh/known_hosts</code> も信頼し、新しい鍵は記録しません。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d12.h">実行先が変わったら承認を止める</h4><p data-i18n="v1.d12.p">要求のあとで接続先の user@host:port が変わっていたら、承認しても実行しません。エージェントには、もう一度要求してもらいます。どの承認の経路でも同じです。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d2.h">承認しても、実行は1回だけ</h4><p data-i18n="v1.d2.p">承認・拒否は DB の compare-and-swap で状態を進めます。ボタンの二重クリックや「承認」と「拒否」が競合しても、実行は1回だけ。実行中にアプリが終了した要求は、次の起動時に「中断」として記録され、もう一度承認することはできません。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d4.h">承認時の修正と、その記録</h4><p data-i18n="v1.d4.p">承認画面でコマンドを直してから実行できます。直したコマンドはリスクを判定し直し、上がった場合はもう一度確認を求めます。要求されたコマンドと実際に実行したコマンドは、別々に履歴へ残ります。</p></div></li>
@@ -573,7 +573,7 @@
       <a href="#download" data-i18n="foot.download">ダウンロード</a>
     </div>
   </div>
-  <div class="wrap" style="margin-top:18px; font-size:13px; color:#6f7a9a;">© <span id="year">2026</span> QuickIterate Co., Ltd. — SSH GATE（<span style="font-family:var(--mono)">ssh-gete</span>）</div>
+  <div class="wrap" style="margin-top:18px; font-size:13px; color:#6f7a9a;">© <span id="year">2026</span> QuickIterate Co., Ltd. — SSH GATE（<span style="font-family:var(--mono)">ssh-gate</span>）</div>
 </footer>
 
 <script>
@@ -582,8 +582,8 @@
   /* ===== i18n ===== */
   const I18N = {
     ja: {
-      "meta.title": "SSH GATE — Human-in-the-loop SSH MCP Server（ssh-gete）",
-      "meta.desc": "SSH GATE（ssh-gete）は、AI エージェントの SSH コマンドを人間の承認で通す human-in-the-loop な MCP サーバー。要求は既定で承認キューに並び、承認されてはじめて実行。自動で通すのは人が期限付きで許したときだけの、ローカル完結のデスクトップアプリ。SSH／シリアルの対話ターミナルも内蔵。",
+      "meta.title": "SSH GATE — Human-in-the-loop SSH MCP Server（ssh-gate）",
+      "meta.desc": "SSH GATE（ssh-gate）は、AI エージェントの SSH コマンドを人間の承認で通す human-in-the-loop な MCP サーバー。要求は既定で承認キューに並び、承認されてはじめて実行。自動で通すのは人が期限付きで許したときだけの、ローカル完結のデスクトップアプリ。SSH／シリアルの対話ターミナルも内蔵。",
 
       "nav.why": "なぜ必要か",
       "nav.features": "機能",
@@ -594,7 +594,7 @@
 
       "hero.kicker": "AI × SSH × 承認",
       "hero.h1": '手綱付<br /><span class="gold-text">リモートアクセス</span>',
-      "hero.lead": '<strong style="color:#fff">何でも出来るからこそ、暴走させない。行動の履歴は、きっちり残す。</strong>\n        エージェントの要求は<strong style="color:#fff">承認キュー</strong>に並び、人間が通してはじめて実機へ。実行はすべて<strong style="color:#fff">監査ログ</strong>に残ります。\n        <strong style="color:#fff">SSH GATE</strong>（<code>ssh-gete</code>）は、ローカルで完結する human-in-the-loop な SSH ゲートウェイです。',
+      "hero.lead": '<strong style="color:#fff">何でも出来るからこそ、暴走させない。行動の履歴は、きっちり残す。</strong>\n        エージェントの要求は<strong style="color:#fff">承認キュー</strong>に並び、人間が通してはじめて実機へ。実行はすべて<strong style="color:#fff">監査ログ</strong>に残ります。\n        <strong style="color:#fff">SSH GATE</strong>（<code>ssh-gate</code>）は、ローカルで完結する human-in-the-loop な SSH ゲートウェイです。',
       "hero.cta.dl": "ダウンロード",
       "hero.cta.how": "仕組みを見る",
       "hero.note": "macOS / Windows / Linux（headless）· オープンソース · 既定の通信はローカルだけ",
@@ -703,7 +703,7 @@
       "v1.d11.h": "リスク判定は許可リスト方式",
       "v1.d11.p": "Low になるのは、許可リストにある読み取り専用のコマンドを、素の引数か単一引用符で囲んだ引数で呼んだときだけです。エスケープ、変数の展開、リダイレクト、制御文字や見えない文字、インタプリタに渡すコードなど、読み切れない書き方は High にします。<code>env</code>・<code>nice</code>・<code>setsid</code> などの前置きや、引用符の中・オプションの値に隠した命令も、中身で判定します。別のプログラムを起動するオプション（<code>ssh -o ProxyCommand</code>、<code>git -c core.pager</code>、<code>man --pager</code> など）と、引用符の中に <code>|</code>・<code>;</code>・<code>&amp;</code> などを含む一部の引数（例：<code>jq '.a | .b'</code>）は High です。<code>;</code>・<code>&amp;&amp;</code>・<code>|</code> でつないだコマンドは1つずつ判定し、いちばん高いリスクを採ります。許可リストにも危険なコマンドの一覧にも無いものは Medium です。",
       "v1.d10.h": "ホスト鍵の検証（TOFU）",
-      "v1.d10.p": "初めて接続するホストの鍵は、人が画面から接続テストをしたときに ssh-gete 専用の known_hosts（0600）へ記録し、指紋を表示します。エージェント（MCP）からは、記録の無いホストに接続しません。鍵が記録と違えば、どの経路でも接続を拒否します。厳格モードでは <code>~/.ssh/known_hosts</code> も信頼し、新しい鍵は記録しません。",
+      "v1.d10.p": "初めて接続するホストの鍵は、人が画面から接続テストをしたときに ssh-gate 専用の known_hosts（0600）へ記録し、指紋を表示します。エージェント（MCP）からは、記録の無いホストに接続しません。鍵が記録と違えば、どの経路でも接続を拒否します。厳格モードでは <code>~/.ssh/known_hosts</code> も信頼し、新しい鍵は記録しません。",
       "v1.d12.h": "実行先が変わったら承認を止める",
       "v1.d12.p": "要求のあとで接続先の user@host:port が変わっていたら、承認しても実行しません。エージェントには、もう一度要求してもらいます。どの承認の経路でも同じです。",
       "v1.d2.h": "承認しても、実行は1回だけ",
@@ -761,8 +761,8 @@
       "foot.download": "ダウンロード"
     },
     en: {
-      "meta.title": "SSH GATE — Human-in-the-loop SSH MCP Server (ssh-gete)",
-      "meta.desc": "SSH GATE (ssh-gete) is a human-in-the-loop MCP server for AI agents' SSH: by default every command waits in an approval queue and runs only after a human approves; it auto-passes only when a human allows it for a limited time. Fully local, with built-in interactive SSH/serial terminals.",
+      "meta.title": "SSH GATE — Human-in-the-loop SSH MCP Server (ssh-gate)",
+      "meta.desc": "SSH GATE (ssh-gate) is a human-in-the-loop MCP server for AI agents' SSH: by default every command waits in an approval queue and runs only after a human approves; it auto-passes only when a human allows it for a limited time. Fully local, with built-in interactive SSH/serial terminals.",
 
       "nav.why": "Why",
       "nav.features": "Features",
@@ -773,7 +773,7 @@
 
       "hero.kicker": "AI × SSH × Approval",
       "hero.h1": 'Remote access<br /><span class="gold-text">with reins.</span>',
-      "hero.lead": '<strong style="color:#fff">It can do anything — so it must never run wild. And every action leaves a record.</strong>\n        The agent\'s requests wait in an <strong style="color:#fff">approval queue</strong> and reach the machine only after a human approves them — every run lands in the <strong style="color:#fff">audit log</strong>.\n        <strong style="color:#fff">SSH GATE</strong> (<code>ssh-gete</code>) is a fully local, human-in-the-loop SSH gateway.',
+      "hero.lead": '<strong style="color:#fff">It can do anything — so it must never run wild. And every action leaves a record.</strong>\n        The agent\'s requests wait in an <strong style="color:#fff">approval queue</strong> and reach the machine only after a human approves them — every run lands in the <strong style="color:#fff">audit log</strong>.\n        <strong style="color:#fff">SSH GATE</strong> (<code>ssh-gate</code>) is a fully local, human-in-the-loop SSH gateway.',
       "hero.cta.dl": "Download",
       "hero.cta.how": "See how it works",
       "hero.note": "macOS / Windows / Linux (headless) · Open source · Local-only by default",
@@ -882,7 +882,7 @@
       "v1.d11.h": "Allow-list risk classification",
       "v1.d11.p": "A command is Low only when it is an allow-listed read-only command called with plain or single-quoted arguments. Anything the classifier cannot read with certainty — escapes, expansions, redirections, control or invisible characters, code handed to an interpreter — is High. Commands hidden behind prefixes such as <code>env</code>, <code>nice</code>, or <code>setsid</code>, inside quotes, or in option values are judged by what they contain. Options that launch another program (<code>ssh -o ProxyCommand</code>, <code>git -c core.pager</code>, <code>man --pager</code>, and so on) and some quoted arguments containing <code>|</code>, <code>;</code>, <code>&amp;</code> and the like (for example <code>jq '.a | .b'</code>) are High. Commands chained with <code>;</code>, <code>&amp;&amp;</code>, or <code>|</code> are classified one by one, and the highest risk wins. Commands that are neither allow-listed nor recognized as destructive are Medium.",
       "v1.d10.h": "Host key verification (TOFU)",
-      "v1.d10.p": "The key of a new host is recorded in ssh-gete's own known_hosts file (mode 0600) when a human runs a connection test from the screen, and its fingerprint is shown. Agents (MCP) never connect to a host with no recorded key. If a key does not match the record, the connection is refused on every path. In strict mode, <code>~/.ssh/known_hosts</code> is trusted as well and new keys are never recorded.",
+      "v1.d10.p": "The key of a new host is recorded in ssh-gate's own known_hosts file (mode 0600) when a human runs a connection test from the screen, and its fingerprint is shown. Agents (MCP) never connect to a host with no recorded key. If a key does not match the record, the connection is refused on every path. In strict mode, <code>~/.ssh/known_hosts</code> is trusted as well and new keys are never recorded.",
       "v1.d12.h": "Approval stops if the target changed",
       "v1.d12.p": "If the host's user@host:port changed after the request was made, approving it does not run the command; the agent has to ask again. This holds on every approval path.",
       "v1.d2.h": "Approved once, run once",
