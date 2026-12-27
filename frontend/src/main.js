@@ -955,6 +955,7 @@ function renderSettings() {
               ${selectCol(t('mcp.proxyMode'), 'proxyMode', mcp.proxyMode, ['無効', 'nginx', 'Caddy', 'Cloudflare Tunnel'], 'col-12 col-md-6', { '無効': t('mcp.proxy.disabled') })}
               ${inputCol(t('mcp.maxBodyKB'), 'maxBodyKB', mcp.maxBodyKB, 'number')}
               ${inputCol(t('mcp.maxOutputKB'), 'maxOutputKB', mcp.maxOutputKB, 'number')}
+              ${inputCol(t('mcp.maxTransferKB'), 'maxTransferKB', mcp.maxTransferKB, 'number')}
               ${inputCol(t('mcp.requestTimeout'), 'requestTimeout', mcp.requestTimeout, 'number')}
               ${inputCol(t('mcp.defaultConnectTimeout'), 'defaultConnectTimeout', mcp.defaultConnectTimeout, 'number')}
               ${inputCol(t('mcp.defaultCommandTimeout'), 'defaultCommandTimeout', mcp.defaultCommandTimeout, 'number')}
@@ -1172,6 +1173,7 @@ function collectMCPForm() {
     proxyMode: field(data, 'proxyMode'),
     maxBodyKB: Number(field(data, 'maxBodyKB', 256)),
     maxOutputKB: Number(field(data, 'maxOutputKB', 128)),
+    maxTransferKB: Number(field(data, 'maxTransferKB', 1024)),
     requestTimeout: Number(field(data, 'requestTimeout', 30)),
     defaultConnectTimeout: Number(field(data, 'defaultConnectTimeout', 10)),
     defaultCommandTimeout: Number(field(data, 'defaultCommandTimeout', 30)),

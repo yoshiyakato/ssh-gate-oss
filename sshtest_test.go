@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -40,6 +41,20 @@ type sshTestServer struct {
 	execLog  []string
 	conns    []net.Conn
 	ptySizes []string // "pty 132x40", "win 100x30"
+	// sftpFS is the in-memory file system behind the "sftp" subsystem
+	// (u04 put_file / get_file); shared by every connection.
+	sftpFS *sftp.Handlers
+}
+
+// SFTPHandlers returns the in-memory SFTP file system, creating it once.
+func (s *sshTestServer) SFTPHandlers() sftp.Handlers {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sftpFS == nil {
+		fs := sftp.InMemHandler()
+		s.sftpFS = &fs
+	}
+	return *s.sftpFS
 }
 
 func newSSHTestServer(t *testing.T) *sshTestServer {
@@ -217,6 +232,18 @@ func (s *sshTestServer) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) 
 			sendExitStatus(ch, runTestShell(ch, nil))
 			return
 		case "exec":
+		case "subsystem":
+			var sub struct{ Name string }
+			if err := ssh.Unmarshal(req.Payload, &sub); err != nil || sub.Name != "sftp" {
+				_ = req.Reply(false, nil)
+				continue
+			}
+			_ = req.Reply(true, nil)
+			go ssh.DiscardRequests(reqs)
+			server := sftp.NewRequestServer(ch, s.SFTPHandlers())
+			_ = server.Serve()
+			_ = server.Close()
+			return
 		default:
 			_ = req.Reply(false, nil)
 			continue

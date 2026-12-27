@@ -157,6 +157,8 @@ describe('auto-approval choice', () => {
     expect(autoApprovalAvailability({ risk: 'High' }).allowed).toBe(false);
     expect(autoApprovalAvailability({ risk: 'Medium' }).allowed).toBe(true);
     expect(autoApprovalAvailability({ risk: 'Low', sessionId: 'AIS-1' }).allowed).toBe(false);
+    // A file transfer (u04) never grants a connection auto-approval.
+    expect(autoApprovalAvailability({ risk: 'Medium', transfer: { direction: 'get', path: '/a' } })).toEqual({ allowed: false, reasonKey: 'appr.auto.transferDisabled' });
     state.data.requests = [request('R2', { risk: 'High' })];
     state.selectedRequestId = 'R2';
     await render();

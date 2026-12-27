@@ -47,7 +47,8 @@ var finalRequestStates = []string{
 // so a test can shorten it to prove the real wait is capped.
 var mcpStatusMaxWait = 45
 
-var errorKinds = []string{"connect", "auth", "credential_unavailable", "hostkey", "hostkey_unknown", "timeout", "exit_nonzero", "canceled"}
+var errorKinds = []string{"connect", "auth", "credential_unavailable", "hostkey", "hostkey_unknown", "timeout", "exit_nonzero", "canceled",
+	"file_exists", "file_too_large", "content_unavailable", "transfer"}
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -96,6 +97,8 @@ type executeCommandArgs struct {
 	ClientRequestID string `json:"client_request_id"`
 	TimeoutSeconds  int    `json:"timeout_seconds"`
 	ForceQueue      bool   `json:"force_queue"`
+	// Redact is RE2 patterns masked in stdout/stderr before storing (u04).
+	Redact []string `json:"redact"`
 }
 
 type listHostsArgs struct {
@@ -269,7 +272,7 @@ func (a *App) dispatchMCP(ctx context.Context, caller mcpCaller, req rpcRequest)
 				"name":    appName,
 				"version": appVersion,
 			},
-			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。GUI で有効にしたときだけ使えます）を使います。トークンを作り直した直後も、前のトークンは設定の猶予（既定10分）の間だけ使えます。401 になったときは応答の error.data.reason（missing_token / malformed_header / token_mismatch / token_rotated / token_revoked）と port を人に伝え、設定画面の「Claude Code に登録するコマンド」で登録し直してもらってください。",
+			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。GUI で有効にしたときだけ使えます）を使います。トークンを作り直した直後も、前のトークンは設定の猶予（既定10分）の間だけ使えます。401 になったときは応答の error.data.reason（missing_token / malformed_header / token_mismatch / token_rotated / token_revoked）と port を人に伝え、設定画面の「Claude Code に登録するコマンド」で登録し直してもらってください。ファイルの受け渡しは base64 をコマンドに貼り込まず、put_file / get_file（SFTP。必ず人間の承認を通ります）を使ってください。出力に秘密が出るコマンドは execute_command の redact で伏せられます。",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -329,6 +332,18 @@ func (a *App) callMCPTool(ctx context.Context, caller mcpCaller, params toolCall
 			return nil, err
 		}
 		return a.executeCommandTool(ctx, caller, args)
+	case "put_file":
+		var args putFileArgs
+		if err := decodeToolArgs(params.Arguments, &args); err != nil {
+			return nil, err
+		}
+		return a.putFileTool(caller, args)
+	case "get_file":
+		var args getFileArgs
+		if err := decodeToolArgs(params.Arguments, &args); err != nil {
+			return nil, err
+		}
+		return a.getFileTool(caller, args)
 	default:
 		if result, rpcErr, handled := a.callAISessionTool(ctx, caller, params); handled { // REQ-016
 			return result, rpcErr
@@ -431,6 +446,9 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 	if args.TimeoutSeconds < 0 || args.TimeoutSeconds > 3600 {
 		return nil, invalidParams("timeout_seconds must be 1-3600")
 	}
+	if err := validateRedactPatterns(args.Redact); err != nil {
+		return nil, invalidParams(err.Error())
+	}
 	agentName := commandAgentName(args)
 	if caller.Agent != "" {
 		if agentName == "" {
@@ -491,7 +509,7 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 		if grant, ok := a.connAutoApprovalFor(conn, risk, args.Command, args.ForceQueue); ok {
 			return a.runBypassedCommand(ctx, conn, args, agentName, risk, decidedByAutoPrefix+grant.ID, unlock), nil
 		}
-		req, err := a.queueCommandWithTimeout(conn, args.Command, args.Reason, agentName, risk, args.ClientRequestID, args.TimeoutSeconds)
+		req, err := a.queueCommandWithOptions(conn, args.Command, args.Reason, agentName, risk, args.ClientRequestID, args.TimeoutSeconds, args.Redact)
 		if err != nil {
 			return toolError("storage", err.Error(), nil), nil
 		}
@@ -545,6 +563,7 @@ func (a *App) runBypassedCommand(ctx context.Context, conn Connection, args exec
 	req.DecidedBy = decidedBy
 	req.DecidedAt = req.RequestedAt
 	req.ClientRequestID = args.ClientRequestID
+	req.Redact = args.Redact
 	if err := a.recordCommandRequest(req); err != nil {
 		release()
 		return toolError("storage", err.Error(), nil)
@@ -798,6 +817,10 @@ func requestView(req CommandRequest, includeOutput bool) map[string]any {
 		out["stdout"] = req.Stdout
 		out["stderr"] = agentStderr(req.Stderr, req.ErrorKind)
 	}
+	if len(req.Redact) > 0 {
+		out["redact"] = req.Redact
+	}
+	transferView(out, req, false)
 	return out
 }
 
@@ -991,6 +1014,10 @@ func mcpTools() []map[string]any {
 		"stdout_truncated":  boolean("stdout が上限で切り詰められたか"),
 		"stderr_truncated":  boolean("stderr が上限で切り詰められたか"),
 		"message":           str("request_id が見つからないときの説明"),
+		"redact":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "出力に適用した伏せ字の正規表現"},
+		"transfer":          map[string]any{"type": "object", "description": "put_file / get_file の要求なら転送の内容: direction（put / get）・path・size・sha256・overwrite"},
+		"content_base64":    str("get_file の結果（base64）。get_request_status で include_output のとき、終了後に返します"),
+		"content_available": boolean("get_file の内容をまだ保持しているか"),
 	}
 	executeProps := map[string]any{
 		"requires_approval": boolean("人間の承認が必要か"),
@@ -1030,7 +1057,9 @@ func mcpTools() []map[string]any {
 			"requested_by":      str("非推奨: agent_name の旧名"),
 			"client_request_id": map[string]any{"type": "string", "maxLength": maxClientRequestIDLen, "description": "冪等キー。同じ agent_name と値での再送は新規実行せず既存の request_id を返します（24時間）"},
 			"force_queue":       boolean("承認省略が許可されていても承認キューに入れる"),
-			"timeout_seconds":   map[string]any{"type": "integer", "minimum": 1, "maximum": 3600, "description": "実行タイムアウト（省略時は接続先の設定）"},
+			"redact": map[string]any{"type": "array", "maxItems": maxRedactPatterns, "items": map[string]any{"type": "string", "maxLength": maxRedactPatternLen},
+				"description": "出力の伏せ字にする正規表現（RE2）。stdout と stderr の一致した所を [REDACTED] に置き換えてから保存・返却します（承認者の画面とデータベースにも伏せ字で残ります）。キャプチャグループがあれば 1 番目のグループだけを伏せます（例: \"token=(\\S+)\"）。空文字列に一致する式は使えません"},
+			"timeout_seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": 3600, "description": "実行タイムアウト（省略時は接続先の設定）"},
 		},
 		"required":             []string{"host", "command"},
 		"additionalProperties": false,
@@ -1130,7 +1159,7 @@ func mcpTools() []map[string]any {
 				"agent":    str("絞り込んだエージェント名（all_agents のときは *）"),
 			}),
 		},
-	}, aiSessionTools()...)
+	}, append(fileTransferTools(executeProps), aiSessionTools()...)...)
 }
 
 // toolResult wraps a tool's output. structuredContent carries the object;

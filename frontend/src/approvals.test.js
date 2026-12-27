@@ -653,3 +653,69 @@ describe('AI session lines (phase7 §3.7, §8.2)', () => {
     expect(ctx.mountAILineContext).not.toHaveBeenCalled();
   });
 });
+
+describe('file transfers and redaction (u04)', () => {
+  const putRequest = (extra = {}) => request('REQ-P', {
+    command: 'put_file /etc/app.conf (12 bytes, overwrite, sha256 abc)', risk: 'High',
+    transfer: { direction: 'put', path: '/etc/app.conf', size: 12, sha256: 'abc123', overwrite: true }, ...extra,
+  });
+
+  it('shows direction, file name, size, sha256 and overwrite for a put', async () => {
+    state.data.requests = [putRequest()];
+    await render();
+    const panel = root.querySelector('.approval-transfer');
+    expect(panel).not.toBeNull();
+    expect(panel.dataset.direction).toBe('put');
+    expect(panel.querySelector('.approval-transfer-direction').textContent).toBe(I18N.ja['appr.transfer.put']);
+    expect(panel.querySelector('.approval-transfer-path').textContent).toBe('/etc/app.conf');
+    expect(panel.querySelector('.approval-transfer-size').textContent).toBe('12 B');
+    expect(panel.querySelector('.approval-transfer-sha256').textContent).toBe('abc123');
+    expect(panel.querySelector('.approval-transfer-overwrite').textContent).toBe(I18N.ja['appr.transfer.overwriteYes']);
+    expect(root.querySelector('#approval-command').hasAttribute('readonly')).toBe(true);
+  });
+
+  it('shows a pending get with its size limit, in English too', async () => {
+    makeCtx('en');
+    state.data.mcp.maxTransferKB = 2048;
+    state.data.requests = [request('REQ-G', { command: 'get_file /var/log/app.log', transfer: { direction: 'get', path: '/var/log/app.log', size: 0 } })];
+    await render();
+    const panel = root.querySelector('.approval-transfer');
+    expect(panel.querySelector('.approval-transfer-direction').textContent).toBe(I18N.en['appr.transfer.get']);
+    expect(panel.querySelector('.approval-transfer-size').textContent).toBe('Known after reading (limit 2.0 MiB (2097152 B))');
+    expect(panel.querySelector('.approval-transfer-overwrite')).toBeNull();
+  });
+
+  it('marks hidden characters in the file name', async () => {
+    state.data.requests = [putRequest({ transfer: { direction: 'put', path: '/a‮b', size: 1 } })];
+    await render();
+    expect(root.querySelector('.approval-transfer-path .hidden-char').textContent).toBe('<U+202E>');
+  });
+
+  it('disables bypass for a transfer and approves it with the shown command', async () => {
+    state.data.requests = [putRequest()];
+    await render();
+    const bypass = root.querySelector('[data-action="approve-bypass-agent"]');
+    expect(bypass.disabled).toBe(true);
+    expect(bypass.closest('.approve-bypass-wrap').title).toBe(I18N.ja['appr.transfer.noBypass']);
+    await click('[data-action="approve-command"]');
+    expect(backend.calls).toContainEqual(['ApproveCommand', 'REQ-P', 'put_file /etc/app.conf (12 bytes, overwrite, sha256 abc)']);
+  });
+
+  it('localizes transfer_no_bypass', () => {
+    const t = tFor('ja');
+    expect(approvalResultMessage({ ok: false, code: 'transfer_no_bypass', pending: true }, t)).toContain(I18N.ja['appr.code.transfer_no_bypass']);
+  });
+
+  it('lists redact patterns as text and leaves requests without them alone', async () => {
+    state.data.requests = [request('R1', { redact: ['token=(\\S+)', '<b>x</b>'] })];
+    await render();
+    const items = [...root.querySelectorAll('.approval-redact li code')].map((n) => n.textContent);
+    expect(items).toEqual(['token=(\\S+)', '<b>x</b>']);
+    expect(root.querySelector('.approval-redact b')).toBeNull();
+    state.data.requests = [request('R2')];
+    state.selectedRequestId = 'R2';
+    await render();
+    expect(root.querySelector('.approval-redact')).toBeNull();
+    expect(root.querySelector('.approval-transfer')).toBeNull();
+  });
+});

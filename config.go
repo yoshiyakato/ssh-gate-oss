@@ -101,6 +101,7 @@ type MCPConfig struct {
 	RequestTimeout *int      `yaml:"requestTimeout" json:"requestTimeout,omitempty"`
 	MaxOutputKB    *int      `yaml:"maxOutputKB" json:"maxOutputKB,omitempty"`
 	MaxBodyKB      *int      `yaml:"maxBodyKB" json:"maxBodyKB,omitempty"`
+	MaxTransferKB  *int      `yaml:"maxTransferKB" json:"maxTransferKB,omitempty"`
 	// TokenEnv names the variable holding the Bearer token. It is copied to
 	// SSH_GETE_TOKEN before NewApp (applyConfigEnv) and never stored.
 	TokenEnv string `yaml:"tokenEnv" json:"-"`
@@ -344,10 +345,13 @@ func (c *FileConfig) validate() error {
 		if m.TokenEnv != "" && !envNamePattern.MatchString(m.TokenEnv) {
 			add("mcp.tokenEnv %q は環境変数名として使えません", m.TokenEnv)
 		}
-		for name, v := range map[string]*int{"requestTimeout": m.RequestTimeout, "maxOutputKB": m.MaxOutputKB, "maxBodyKB": m.MaxBodyKB} {
+		for name, v := range map[string]*int{"requestTimeout": m.RequestTimeout, "maxOutputKB": m.MaxOutputKB, "maxBodyKB": m.MaxBodyKB, "maxTransferKB": m.MaxTransferKB} {
 			if v != nil && *v <= 0 {
 				add("mcp.%s は 1 以上です（%d）", name, *v)
 			}
+		}
+		if v := m.MaxTransferKB; v != nil && *v > maxMaxTransferKB {
+			add("mcp.maxTransferKB は %d 以下です（%d）", maxMaxTransferKB, *v)
 		}
 		if m.AllowedOrigins != nil {
 			for _, o := range *m.AllowedOrigins {
@@ -1039,6 +1043,7 @@ func (m *MCPConfig) overlay(s *MCPSettings, skipListen bool) []string {
 	setInt("requestTimeout", &s.RequestTimeout, m.RequestTimeout)
 	setInt("maxOutputKB", &s.MaxOutputKB, m.MaxOutputKB)
 	setInt("maxBodyKB", &s.MaxBodyKB, m.MaxBodyKB)
+	setInt("maxTransferKB", &s.MaxTransferKB, m.MaxTransferKB)
 	return changed
 }
 

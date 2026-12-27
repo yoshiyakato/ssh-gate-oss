@@ -48,6 +48,7 @@ mcp:                              # 省略したキーは DB の値を使う
   requestTimeout: 30
   maxOutputKB: 256
   maxBodyKB: 256
+  maxTransferKB: 1024             # put_file / get_file の 1 ファイルの上限（KB）。put_file は maxBodyKB にも収まる必要がある
 
 policy:
   strictHostKey: true
