@@ -273,8 +273,20 @@ func splitSegments(command string) [][]string {
 // option); flags do not; shell options make the wrapper run a shell or edit
 // files, so the line is High. Any option not listed is High: the classifier
 // cannot tell which word is the command that runs (fail closed).
+//
+// optional options take a value only when it is attached (-n1024,
+// --nofile=1024), never as the next word. needs lists options of which one
+// must be given (runuser runs a shell without -u). operands is how many
+// words the wrapper reads before the command (taskset's mask, chroot's new
+// root). cmdRequired wrappers start a shell when no command follows, so a
+// bare one is High. privileged wrappers change the user or the namespaces
+// (counted like sudo for RequireApprovalSudo).
 type wrapperSpec struct {
 	args, flags, shell []string
+	optional, needs    []string
+	operands           int
+	cmdRequired        bool
+	privileged         bool
 }
 
 var wrappers = map[string]wrapperSpec{
@@ -307,6 +319,80 @@ var wrappers = map[string]wrapperSpec{
 		flags: []string{"-0", "--null", "-r", "--no-run-if-empty", "-t", "--verbose", "-p", "--interactive",
 			"-x", "--exit", "-o", "--open-tty", "--show-limits"},
 	},
+	// Final audit (recheck): more programs that run the next words as a
+	// command. Without them `setsid rm -rf /` was Medium.
+	"setsid":  {flags: []string{"-c", "--ctty", "-f", "--fork", "-w", "--wait"}},
+	"taskset": {flags: []string{"-a", "--all-tasks", "-c", "--cpu-list"}, shell: []string{"-p", "--pid"}, operands: 1},
+	"chrt": {
+		args:     []string{"-T", "--sched-runtime", "-P", "--sched-period", "-D", "--sched-deadline"},
+		flags:    []string{"-a", "--all-tasks", "-b", "--batch", "-d", "--deadline", "-f", "--fifo", "-i", "--idle", "-o", "--other", "-r", "--rr", "-R", "--reset-on-fork", "-v", "--verbose"},
+		shell:    []string{"-p", "--pid", "-m", "--max"},
+		operands: 1,
+	},
+	"chroot": {args: []string{"--userspec", "--groups"}, flags: []string{"--skip-chdir"}, operands: 1, cmdRequired: true, privileged: true},
+	"nsenter": {
+		args: []string{"-t", "--target", "-S", "--setuid", "-G", "--setgid"},
+		flags: []string{"-a", "--all", "-m", "--mount", "-u", "--uts", "-i", "--ipc", "-n", "--net", "-p", "--pid", "-U", "--user",
+			"-C", "--cgroup", "-T", "--time", "--preserve-credentials", "-F", "--no-fork", "-Z", "--follow-context"},
+		optional:    []string{"-r", "--root", "-w", "--wd"},
+		cmdRequired: true, privileged: true,
+	},
+	"unshare": {
+		args: []string{"--propagation", "--setgroups", "-S", "--setuid", "-G", "--setgid", "-R", "--root", "-w", "--wd", "-l", "--load-interp"},
+		flags: []string{"-m", "--mount", "-u", "--uts", "-i", "--ipc", "-n", "--net", "-p", "--pid", "-U", "--user", "-C", "--cgroup",
+			"-T", "--time", "-f", "--fork", "-r", "--map-root-user", "-c", "--map-current-user", "--mount-proc", "--kill-child",
+			"--keep-caps", "--map-auto", "--map-user", "--map-group", "--map-users", "--map-groups", "--monotonic", "--boottime"},
+		cmdRequired: true, privileged: true,
+	},
+	"flock": {
+		args:     []string{"-w", "--wait", "--timeout", "-E", "--conflict-exit-code"},
+		flags:    []string{"-s", "--shared", "-x", "-e", "--exclusive", "-n", "--nb", "--nonblock", "-u", "--unlock", "-o", "--close", "-F", "--no-fork", "--verbose"},
+		shell:    []string{"-c", "--command"},
+		operands: 1,
+	},
+	"logwrapper": {flags: []string{"-a", "-d", "-k", "-x"}},
+	"watch": {
+		args:     []string{"-n", "--interval", "-q", "--equexit"},
+		flags:    []string{"-b", "--beep", "-e", "--errexit", "-g", "--chgexit", "-t", "--no-title", "-w", "--no-wrap", "-x", "--exec", "-c", "--color", "-C", "--no-color", "-p", "--precise", "-r", "--no-rerun"},
+		optional: []string{"-d", "--differences"},
+	},
+	"strace": {
+		args: []string{"-o", "--output", "-e", "-p", "--attach", "-s", "--string-limit", "-u", "--user", "-E", "--env", "-a", "--columns",
+			"-P", "--trace-path", "-I", "--interruptible", "-b", "--detach-on", "-X", "--const-print-style", "-O", "--summary-wide", "-S", "--summary-sort-by", "-U", "--summary-columns"},
+		flags: []string{"-f", "--follow-forks", "-ff", "-c", "--summary-only", "-C", "--summary", "-d", "--debug", "-D", "--daemonize", "-i", "--instruction-pointer",
+			"-k", "--stack-trace", "-q", "--quiet", "-qq", "-r", "--relative-timestamps", "-t", "--absolute-timestamps", "-tt", "-ttt", "-T", "--syscall-times",
+			"-v", "--no-abbrev", "-x", "-xx", "-y", "--decode-fds", "-yy", "-w", "--summary-wall-clock", "-z", "--successful-only", "-Z", "--failed-only", "-n", "--syscall-number"},
+	},
+	"ltrace": {
+		args:  []string{"-o", "--output", "-e", "-p", "-s", "-u", "-a", "--align", "-A", "-D", "--debug", "-l", "--library", "-L", "-n", "--indent", "-x", "-F", "--config", "-w", "--where"},
+		flags: []string{"-b", "--no-signals", "-c", "-C", "--demangle", "-f", "-h", "--help", "-i", "-r", "-S", "-t", "-tt", "-ttt", "-T", "-V", "--version"},
+	},
+	"sg":      {shell: []string{"-c"}, operands: 1, cmdRequired: true, privileged: true},
+	"runuser": {args: []string{"-u", "--user", "-g", "--group", "-G", "--supp-group", "-w", "--whitelist-environment"}, flags: []string{"-m", "-p", "--preserve-environment"}, shell: []string{"-c", "--command", "-s", "--shell", "-l", "--login", "-", "--session-command", "-P", "--pty"}, needs: []string{"-u", "--user"}, cmdRequired: true, privileged: true},
+	"setpriv": {
+		args: []string{"--reuid", "--regid", "--ruid", "--rgid", "--euid", "--egid", "--groups", "--securebits", "--pdeathsig", "--inh-caps", "--ambient-caps",
+			"--bounding-set", "--selinux-label", "--apparmor-profile", "--landlock-access", "--landlock-rule", "--seccomp-filter"},
+		flags:       []string{"--nnp", "--no-new-privs", "--clear-groups", "--keep-groups", "--init-groups", "--reset-env"},
+		shell:       []string{"-d", "--dump"},
+		cmdRequired: true, privileged: true,
+	},
+	"prlimit": {
+		args:  []string{"-o", "--output"},
+		flags: []string{"--noheadings", "--raw", "--verbose"},
+		shell: []string{"-p", "--pid"},
+		optional: []string{"-c", "--core", "-d", "--data", "-e", "--nice", "-f", "--fsize", "-i", "--sigpending", "-l", "--memlock", "-m", "--rss",
+			"-n", "--nofile", "-q", "--msgqueue", "-r", "--rtprio", "-s", "--stack", "-t", "--cpu", "-u", "--nproc", "-v", "--as", "-x", "--locks", "-y", "--rttime"},
+		cmdRequired: true,
+	},
+	"systemd-run": {
+		args: []string{"-u", "--unit", "-p", "--property", "--description", "--slice", "-E", "--setenv", "--working-directory", "-H", "--host", "-M", "--machine",
+			"--on-active", "--on-boot", "--on-startup", "--on-unit-active", "--on-unit-inactive", "--on-calendar", "--on-clock-change", "--on-timezone-change",
+			"--uid", "--gid", "--nice", "--path-property", "--socket-property", "--timer-property", "--service-type", "--expand-environment"},
+		flags: []string{"--user", "--system", "--scope", "-r", "--remain-after-exit", "-t", "--pty", "-P", "--pipe", "-q", "--quiet", "-G", "--collect",
+			"--wait", "--no-block", "--no-ask-password", "--same-dir", "-d", "--slice-inherit", "-v", "--verbose"},
+		shell:       []string{"-S", "--shell"},
+		cmdRequired: true, privileged: true,
+	},
 }
 
 func contains(list []string, v string) bool {
@@ -322,12 +408,19 @@ func contains(list []string, v string) bool {
 // that form the command it runs. ok is false when an option is unknown or
 // runs a shell.
 func peelWrapperOptions(name string, spec wrapperSpec, words []string) (rest []string, ok bool) {
+	needed := len(spec.needs) == 0
+	finish := func(words []string) ([]string, bool) {
+		if !needed {
+			return nil, false
+		}
+		return finishWrapper(name, spec, words)
+	}
 	for len(words) > 0 {
 		w := words[0]
 		switch {
 		case w == "--":
 			words = words[1:]
-			return finishWrapper(name, words)
+			return finish(words)
 		case name == "env" && isAssignment(w):
 			words = words[1:]
 			continue
@@ -337,15 +430,19 @@ func peelWrapperOptions(name string, spec wrapperSpec, words []string) (rest []s
 		case name == "command" && (w == "-v" || w == "-V"):
 			// command -v only looks the name up; nothing runs.
 			return nil, true
-		case !strings.HasPrefix(w, "-") || (w == "-" && name != "env"):
-			return finishWrapper(name, words)
+		case !strings.HasPrefix(w, "-") || (w == "-" && name != "env" && !contains(spec.shell, "-")):
+			return finish(words)
 		}
 		words = words[1:]
 		if strings.HasPrefix(w, "--") || w == "-" {
 			key, _, hasValue := strings.Cut(w, "=")
+			if contains(spec.needs, key) {
+				needed = true
+			}
 			switch {
 			case contains(spec.shell, key):
 				return nil, false
+			case contains(spec.optional, key):
 			case contains(spec.args, key):
 				if !hasValue {
 					if len(words) == 0 {
@@ -362,8 +459,14 @@ func peelWrapperOptions(name string, spec wrapperSpec, words []string) (rest []s
 		// A short option cluster such as -nu root or -n1.
 		for i := 1; i < len(w); i++ {
 			o := "-" + w[i:i+1]
+			if contains(spec.needs, o) {
+				needed = true
+			}
 			if contains(spec.shell, o) {
 				return nil, false
+			}
+			if contains(spec.optional, o) {
+				break // the rest of the cluster is its value
 			}
 			if contains(spec.args, o) {
 				if i == len(w)-1 {
@@ -379,16 +482,28 @@ func peelWrapperOptions(name string, spec wrapperSpec, words []string) (rest []s
 			}
 		}
 	}
-	return finishWrapper(name, words)
+	return finish(words)
 }
 
 // finishWrapper takes the operands a wrapper reads before the command.
-func finishWrapper(name string, words []string) ([]string, bool) {
+func finishWrapper(name string, spec wrapperSpec, words []string) ([]string, bool) {
 	if name == "timeout" {
 		if len(words) == 0 || !isDuration(words[0]) {
 			return nil, false
 		}
 		words = words[1:]
+	}
+	if len(words) < spec.operands {
+		return nil, false
+	}
+	words = words[spec.operands:]
+	if spec.operands > 0 && len(words) > 0 && strings.HasPrefix(words[0], "-") {
+		// sg group -c cmd, flock file -c cmd: options after the operand
+		// (a shell, or not read) are High.
+		return nil, false
+	}
+	if spec.cmdRequired && len(words) == 0 {
+		return nil, false // starts a shell
 	}
 	return words, true
 }
@@ -400,10 +515,11 @@ var interpreters = map[string]bool{
 	"python": true, "python2": true, "python3": true, "perl": true, "ruby": true, "node": true, "php": true,
 	"lua": true, "awk": true, "gawk": true, "mawk": true, "nawk": true, "tclsh": true, "expect": true,
 	"eval": true, "exec": true, "source": true, ".": true, "busybox": true, "su": true, "script": true,
+	"newgrp": true,
 }
 
 func analyzeSegment(words []string) commandAnalysis {
-	return analyzeSegmentWith(words, nil)
+	return analyzeSegmentWith(words, nil, nil)
 }
 
 // segmentRule classifies the command a segment runs once leading
@@ -412,7 +528,13 @@ func analyzeSegment(words []string) commandAnalysis {
 // for the Android rules (phase8-adb.md §6.2), so a wrapper cannot hide them.
 type segmentRule func(base string, args []string) (commandAnalysis, bool)
 
-func analyzeSegmentWith(words []string, rule segmentRule) commandAnalysis {
+// laterHighRule reports whether a word (base, with the words after it) is a
+// command name the rule knows (known) and whether it is High on its own;
+// used by the later-word fallback (laterHighCommand). It must not recurse
+// into analyzeSegmentWith.
+type laterHighRule func(base string, args []string) (high bool, known bool)
+
+func analyzeSegmentWith(words []string, rule segmentRule, later laterHighRule) commandAnalysis {
 	result := commandAnalysis{risk: "Low"}
 	raise := func(risk string, reason string) {
 		if riskRank[risk] > riskRank[result.risk] {
@@ -439,6 +561,9 @@ func analyzeSegmentWith(words []string, rule segmentRule) commandAnalysis {
 		if name == "sudo" || name == "doas" {
 			result.usesSudo = true
 			raise("Medium", name+" で権限を上げて実行")
+		} else if opts.privileged {
+			result.usesSudo = true
+			raise("Medium", name+" で権限・名前空間を変えて実行")
 		} else {
 			raise("Medium", name+" 経由で実行")
 		}
@@ -460,6 +585,11 @@ func analyzeSegmentWith(words []string, rule segmentRule) commandAnalysis {
 	if rule != nil {
 		if inner, ok := rule(base, args); ok {
 			result.merge(inner)
+			if result.risk == "Medium" {
+				if why := laterHighCommand(args, later); why != "" {
+					raise("High", why)
+				}
+			}
 			return result
 		}
 	}
@@ -474,8 +604,63 @@ func analyzeSegmentWith(words []string, rule segmentRule) commandAnalysis {
 		result.note(shown + " は読み取り専用（許可一覧）")
 	default:
 		raise("Medium", shown+" は読み取り専用の許可一覧にない（またはこの使い方は書き込みを伴う）")
+		if why := laterHighCommand(args, later); why != "" {
+			raise("High", why)
+		}
 	}
 	return result
+}
+
+// laterHighNames are the command names the later-word fallback checks
+// (destructiveCommand's names; interpreters are checked as well).
+var laterHighNames = map[string]bool{
+	"rm": true, "rmdir": true, "shred": true, "unlink": true, "shutdown": true, "reboot": true, "halt": true, "poweroff": true,
+	"init": true, "telinit": true, "iptables": true, "ip6tables": true, "nft": true, "ufw": true, "firewall-cmd": true,
+	"userdel": true, "usermod": true, "groupdel": true, "passwd": true, "chpasswd": true, "dd": true, "fdisk": true,
+	"sfdisk": true, "parted": true, "wipefs": true, "mkswap": true, "swapoff": true, "kill": true, "killall": true,
+	"pkill": true, "zfs": true, "zpool": true, "lvremove": true, "vgremove": true, "pvremove": true, "umount": true,
+	"chmod": true, "chown": true, "chgrp": true, "setfacl": true, "crontab": true, "find": true, "systemctl": true, "service": true,
+}
+
+// laterHighChecks bounds how many named words one segment checks; a segment
+// with more is High (fail closed).
+const laterHighChecks = 64
+
+// laterHighCommand is the fallback for a command the classifier does not
+// know (Medium): an unknown program may run its arguments as a command
+// (setsid, taskset, chrt, ... before they were listed), so when any later
+// word is itself a High command (rm, dd, reboot, an interpreter, and for
+// type=adb pm uninstall, svc power reboot, ...), the segment is High. This
+// prefers false alarms (git rm -r is High) to letting a new wrapper lower
+// High to Medium (final audit). It returns the reason, or "".
+func laterHighCommand(args []string, later laterHighRule) string {
+	checks := 0
+	for i, w := range args {
+		if strings.HasPrefix(w, "-") {
+			continue
+		}
+		base := path.Base(w)
+		if interpreters[base] {
+			return "後ろの語 " + reasonName(base) + " が任意のコードを実行する命令として実行されうる"
+		}
+		rest := args[i+1:]
+		named := laterHighNames[base] || strings.HasPrefix(base, "mkfs")
+		high := named && destructiveCommand(base, rest)
+		if later != nil && !high {
+			h, known := later(base, rest)
+			high, named = h, named || known
+		}
+		if !named {
+			continue
+		}
+		if checks++; checks > laterHighChecks {
+			return "命令名のような語が多すぎて判定できない"
+		}
+		if high {
+			return "後ろの語 " + reasonName(base) + " が削除・停止など元に戻せない命令として実行されうる"
+		}
+	}
+	return ""
 }
 
 // reasonName bounds a command name quoted in a reason.

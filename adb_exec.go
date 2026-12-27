@@ -752,12 +752,27 @@ func analyzeADBCommand(command string) commandAnalysis {
 // looked through (final audit: a wrapper in front of pm uninstall made it
 // Medium, which approval bypass and connection auto-approval let through).
 func analyzeADBSegment(words []string) commandAnalysis {
-	return analyzeSegmentWith(words, androidSegmentRule)
+	return analyzeSegmentWith(words, androidSegmentRule, androidLaterHigh)
+}
+
+// androidLaterNames are the Android tools the later-word fallback checks
+// (laterHighCommand): `foo pm uninstall x` is High whatever foo is.
+var androidLaterNames = map[string]bool{
+	"pm": true, "svc": true, "wipe": true, "recovery": true, "vdc": true, "sm": true, "am": true, "setprop": true, "cmd": true,
+}
+
+func androidLaterHigh(name string, args []string) (high bool, known bool) {
+	if !androidLaterNames[name] {
+		return false, false
+	}
+	// androidSegmentRule does not recurse for these names.
+	a, ok := androidSegmentRule(name, args)
+	return ok && a.risk == "High", true
 }
 
 // adbMultiCallTools run their first operand as the command (toybox ls,
 // busybox rm ...).
-var adbMultiCallTools = map[string]bool{"toybox": true, "busybox": true}
+var adbMultiCallTools = map[string]bool{"toybox": true, "busybox": true, "toolbox": true}
 
 func androidSegmentRule(name string, args []string) (commandAnalysis, bool) {
 	switch {
@@ -787,6 +802,11 @@ func androidSegmentRule(name string, args []string) (commandAnalysis, bool) {
 				return androidCommandAnalysis("pm", rest[1:])
 			case "activity":
 				return androidCommandAnalysis("am", rest[1:])
+			case "power":
+				// cmd power reboot / shutdown = svc power reboot (High).
+				if hasArg(rest[1:], "reboot", "shutdown") {
+					return commandAnalysis{risk: "High", reasons: []string{"Android の cmd power reboot / shutdown は High（adb の規則）"}}, true
+				}
 			}
 		}
 	}
@@ -912,6 +932,9 @@ func androidCommandRisk(name string, args []string) (string, bool) {
 	case "getprop":
 		return "Low", true
 	case "setprop", "input", "monkey", "screenrecord", "uiautomator", "ime", "cmd":
+		if name == "setprop" && first == "sys.powerctl" {
+			return "High", true // reboot / shutdown, like svc power reboot
+		}
 		if name == "cmd" && len(args) > 0 && args[0] == "package" {
 			return androidCommandRisk("pm", args[1:])
 		}

@@ -67,7 +67,10 @@ func TestClassifyRiskAllowList(t *testing.T) {
 		{"cp /tmp/x /etc/sudoers", "Medium"},
 		{"tee /etc/motd", "Medium"},
 		{"sed -i s/a/b/ /etc/hosts", "Medium"},
-		{"sort -o /etc/passwd x", "Medium"},
+		// The later-word fallback (final audit recheck) reads /etc/passwd as
+		// passwd: over-strict on purpose.
+		{"sort -o /etc/passwd x", "High"},
+		{"sort -o out.txt in.txt", "Medium"},
 		{"git -c core.pager=x log", "Medium"},
 		{"date -s 2020-01-01", "Medium"},
 		{"hostname evil", "Medium"},

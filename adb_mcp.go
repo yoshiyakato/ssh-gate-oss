@@ -344,7 +344,7 @@ func adbTools() []map[string]any {
 		{
 			"name":        "adb_install",
 			"title":       "APK をインストール",
-			"description": "type=adb の接続先の端末に APK をインストールします（adb -s <シリアル> install）。apk_path（ゲート PC 上の .apk の絶対パス）か apk_base64（APK の中身。上限はMCP の maxBodyKB）のどちらかを指定します。リスクは常に High で、承認省略も接続先の自動通過も効きません。apk_base64 で送った場合、承認待ちは最長 24 時間（送られた中身の保存期間）で、resubmit_request はできません（もう一度 adb_install を呼んでください）。" + queued,
+			"description": "type=adb の接続先の端末に APK をインストールします（adb -s <シリアル> install）。apk_path（ゲート PC 上の .apk の絶対パス）か apk_base64（APK の中身。上限はMCP の maxBodyKB）のどちらかを指定します。リスクは常に High で、承認省略（人がリスク上限を High にした場合も含む）も接続先の自動通過も効きません。apk_base64 で送った場合、承認待ちは最長 24 時間（送られた中身の保存期間）で、resubmit_request はできません（もう一度 adb_install を呼んでください）。" + queued,
 			"annotations": ann("APK をインストール", write),
 			"inputSchema": schema(common(map[string]any{
 				"apk_path":          str("ゲート PC 上の APK の絶対パス"),
@@ -358,7 +358,7 @@ func adbTools() []map[string]any {
 		{
 			"name":        "adb_uninstall",
 			"title":       "アプリをアンインストール",
-			"description": "type=adb の接続先の端末からパッケージをアンインストールします（adb -s <シリアル> uninstall）。リスクは High です。" + queued,
+			"description": "type=adb の接続先の端末からパッケージをアンインストールします（adb -s <シリアル> uninstall）。リスクは常に High で、承認省略（人がリスク上限を High にした場合も含む）も接続先の自動通過も効かず、必ず人の承認を通ります。" + queued,
 			"annotations": ann("アプリをアンインストール", write),
 			"inputSchema": schema(common(map[string]any{
 				"package":   str("パッケージ名（例: com.example.app）"),
@@ -368,7 +368,7 @@ func adbTools() []map[string]any {
 		{
 			"name":        "adb_push",
 			"title":       "端末へファイルを送る",
-			"description": "端末へファイルを送ります（adb -s <シリアル> push）。content_base64（中身。リスク Medium）か local_path（ゲート PC 上の絶対パス。ゲート PC のファイルを持ち出せるためリスク High）のどちらかと remote_path を指定します。put_file と同じく接続先の自動通過は効きません。content_base64 で送った場合、承認待ちは最長 24 時間（送られた中身の保存期間）で、resubmit_request はできません（もう一度 adb_push を呼んでください）。" + queued,
+			"description": "端末へファイルを送ります（adb -s <シリアル> push）。content_base64（中身。リスク Medium）か local_path（ゲート PC 上の絶対パス。ゲート PC のファイルを持ち出せるためリスク High。承認省略はリスク上限を High にしたエージェントでも効きません）のどちらかと remote_path を指定します。put_file と同じく接続先の自動通過は効きません。content_base64 で送った場合、承認待ちは最長 24 時間（送られた中身の保存期間）で、resubmit_request はできません（もう一度 adb_push を呼んでください）。" + queued,
 			"annotations": ann("端末へファイルを送る", write),
 			"inputSchema": schema(common(map[string]any{
 				"local_path":     str("ゲート PC 上の送るファイルの絶対パス"),

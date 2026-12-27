@@ -438,3 +438,137 @@ func TestADBDumpsysStateChangesNotLow(t *testing.T) {
 		}
 	}
 }
+
+// Recheck of the final audit: more programs that run their arguments as a
+// command (setsid, taskset, chrt, ...) are wrappers, and a later word that
+// is a High command makes an unknown command High (both SSH and adb).
+func TestMoreExecWrappersStayHigh(t *testing.T) {
+	both := []string{
+		"setsid rm -rf /",
+		"setsid rm -rf /sdcard",
+		"setsid -f rm -rf /",
+		"taskset 1 rm -rf /",
+		"taskset -c 0,1 rm -rf /",
+		"chrt 1 reboot",
+		"chrt -f 10 rm -rf /",
+		"chroot / rm -rf x",
+		"chroot /mnt",
+		"nsenter -t 1 -m rm -rf x",
+		"nsenter -t 1 -a",
+		"unshare -m rm -rf x",
+		"unshare -r",
+		"flock /tmp/l rm -rf x",
+		"flock -c id /tmp/l",
+		"flock /tmp/l -c id",
+		"logwrapper rm -rf x",
+		"toolbox rm -rf x",
+		"watch -n 1 rm -rf x",
+		"strace -f rm -rf x",
+		"strace -o /tmp/t -f rm -rf x",
+		"ltrace rm -rf x",
+		"sg wheel rm -rf x",
+		"sg wheel -c id",
+		"newgrp wheel",
+		"runuser -u root -- rm -rf x",
+		"runuser root -c id",
+		"runuser -l root",
+		"su -c id",
+		"setpriv --reuid 0 rm -rf x",
+		"setpriv -d",
+		"prlimit --nofile=10 rm -rf x",
+		"prlimit -n10 rm -rf x",
+		"systemd-run --user rm -rf x",
+		"systemd-run -S",
+		"script -c id",
+		"nice setsid taskset 1 rm -rf x",
+		"setsid --bogus ls",
+		// the later-word fallback: a program the classifier does not know
+		"unknowncmd rm -rf /",
+		"unknowncmd dd if=/dev/zero of=/dev/sda",
+		"unknowncmd /bin/rm -rf /",
+		"unknowncmd sh -c id",
+		"unknowncmd mkfs.ext4 /dev/sda1",
+		"unknowncmd shutdown -h now",
+	}
+	adbOnly := []string{
+		"setsid pm uninstall com.x",
+		"taskset 1 pm uninstall com.x",
+		"chrt 1 svc power reboot",
+		"toybox setsid pm uninstall com.x",
+		"run-as com.x setsid rm -rf d",
+		"chroot / pm clear com.x",
+		"nsenter -t 1 -m pm uninstall com.x",
+		"unshare -m svc power shutdown",
+		"flock /data/l pm uninstall com.x",
+		"logwrapper pm uninstall com.x",
+		"toolbox pm uninstall com.x",
+		"toolbox setsid pm clear com.x",
+		"watch pm clear com.x",
+		"strace -f pm uninstall com.x",
+		"ltrace svc power reboot",
+		"setpriv --reuid 0 wipe data",
+		"prlimit --nofile=10 sm format x",
+		"systemd-run am broadcast -a android.intent.action.MASTER_CLEAR",
+		"unknowncmd pm uninstall com.x",
+		"unknowncmd svc power reboot",
+		"unknowncmd cmd power reboot",
+		"unknowncmd setprop sys.powerctl reboot",
+		"input text x pm uninstall com.x",
+		"cmd power reboot",
+		"cmd power shutdown",
+		"cmd -w power reboot",
+		"setprop sys.powerctl reboot",
+		"setprop sys.powerctl shutdown",
+		"nice setprop sys.powerctl reboot",
+	}
+	for _, c := range both {
+		if got := classifyRisk(c); got != "High" {
+			t.Errorf("ssh %q: %s, want High", c, got)
+		}
+		if got := classifyADBRisk(c); got != "High" {
+			t.Errorf("adb %q: %s, want High", c, got)
+		}
+	}
+	for _, c := range adbOnly {
+		if got := classifyADBRisk(c); got != "High" {
+			t.Errorf("adb %q: %s, want High", c, got)
+		}
+	}
+	// Plain reads stay Low; a wrapper around a read is Medium, not High.
+	for c, want := range map[string]string{
+		"ls /":                      "Low",
+		"cat '/var/log/my app.log'": "Low",
+		"git log --grep reboot":     "Low",
+		"setsid ls":                 "Medium",
+		"taskset 1 ls":              "Medium",
+		"strace -c ls":              "Medium",
+		"make install":              "Medium",
+		"sort -o out.txt in.txt":    "Medium",
+		"unknowncmd --rm x":         "Medium",
+		"runuser -u nobody -- id":   "Medium",
+		"prlimit --nofile=10 ls":    "Medium",
+	} {
+		if got := classifyRisk(c); got != want {
+			t.Errorf("ssh %q: %s, want %s", c, got, want)
+		}
+	}
+	for c, want := range map[string]string{
+		"getprop ro.product.model": "Low",
+		"setprop persist.x 1":      "Medium",
+		"cmd power stayon true":    "Medium",
+		"setsid getprop":           "Medium",
+		"toolbox ls /":             "Low",
+	} {
+		if got := classifyADBRisk(c); got != want {
+			t.Errorf("adb %q: %s, want %s", c, got, want)
+		}
+	}
+	// Privileged wrappers count as sudo for RequireApprovalSudo.
+	if !commandUsesSudo("runuser -u nobody -- id") || !commandUsesSudo("nsenter -t 1 -m id") {
+		t.Fatal("privileged wrappers not treated as sudo")
+	}
+	// A segment with very many command-like words is High (bounded work).
+	if got := classifyRisk("unknowncmd" + strings.Repeat(" chmod x", laterHighChecks+1)); got != "High" {
+		t.Fatalf("many names: %s", got)
+	}
+}

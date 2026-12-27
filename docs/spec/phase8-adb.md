@@ -199,20 +199,23 @@ phase9-ux.md の「integrate（adb の接続先との組み合わせ）」にま
 
 ### 6.2 adb shell のコマンド（`analyzeADBCommand`）
 
-既存の `analyzeCommand` と同じく、クォート・`$`・リダイレクトなど読めないものは High、`;` `|` `&&` で区切った各部分の最大を取る。各部分は、先頭の `VAR=値` と既存の判定が知っている包み語（`env`・`nice`・`ionice`・`timeout`・`nohup`・`xargs`・`command`・`stdbuf`・`time`・`sudo`・`doas`）を外したあとの命令に Android の規則を当て、該当しなければ既存の規則（`ls`・`cat` は Low、`rm`・`reboot`・`kill` は High など）に落とす（`analyzeSegmentWith` に Android の規則 `androidSegmentRule` を渡す）。包み語を挟むと既定の Medium に落ちていた（最終監査で指摘）。包み語を通したものは Low にはならない（Medium 以上）。
+既存の `analyzeCommand` と同じく、クォート・`$`・リダイレクトなど読めないものは High、`;` `|` `&&` で区切った各部分の最大を取る。各部分は、先頭の `VAR=値` と既存の判定が知っている包み語（`env`・`nice`・`ionice`・`timeout`・`nohup`・`xargs`・`command`・`stdbuf`・`time`・`sudo`・`doas`、再監査で足した `setsid`・`taskset`・`chrt`・`chroot`・`nsenter`・`unshare`・`flock`・`logwrapper`・`watch`・`strace`・`ltrace`・`sg`・`runuser`（`-u` の形だけ）・`setpriv`・`prlimit`・`systemd-run`）を外したあとの命令に Android の規則を当て、該当しなければ既存の規則（`ls`・`cat` は Low、`rm`・`reboot`・`kill` は High など）に落とす（`analyzeSegmentWith` に Android の規則 `androidSegmentRule` を渡す）。包み語を挟むと既定の Medium に落ちていた（最終監査で指摘）。包み語を通したものは Low にはならない（Medium 以上）。
 
 | コマンド | リスク |
 |---|---|
 | `getprop`、`dumpsys`（状態を変える使い方を除く。下記）、`pm list|path|dump`、`cmd package list ...`、`settings get|list`、`wm size|density`（値なし）、`logcat -d`、`screencap`（ファイル指定なし）、`content query` | Low |
 | `setprop`、`input`、`am`（下記以外）、`settings put|delete|reset`、`pm` のその他（install・disable・grant など）、`svc`、`cmd` のその他、`monkey`、`screenrecord`、`uiautomator`、`ime`、`logcat`（`-d` なし、または `-c` など）、`wm` の変更 | Medium |
-| `pm uninstall|clear|reset-permissions|trim-caches`、`cmd package uninstall ...`、`cmd activity broadcast ... MASTER_CLEAR`、`svc power reboot|shutdown`、`am broadcast ... MASTER_CLEAR / FACTORY_RESET`、`wipe`、`recovery`、`vdc`、`sm format|partition|forget`、`su`（既存の interpreter 扱い）、`rm`・`reboot` など既存の破壊的コマンド | High |
+| `pm uninstall|clear|reset-permissions|trim-caches`、`cmd package uninstall ...`、`cmd activity broadcast ... MASTER_CLEAR`、`cmd power reboot|shutdown`、`setprop sys.powerctl ...`、`svc power reboot|shutdown`、`am broadcast ... MASTER_CLEAR / FACTORY_RESET`、`wipe`、`recovery`、`vdc`、`sm format|partition|forget`、`su`（既存の interpreter 扱い）、`rm`・`reboot` など既存の破壊的コマンド | High |
 
 `toybox <cmd>` と `busybox <cmd>` は `<cmd>` として判定する（包み語の後ろでも、`toybox nice pm clear` のように中に包み語があっても同じ）。`busybox` だけ・オプション付きは既存どおり High（interpreter 扱い）。
 
 - `cmd package …` は `pm …`、`cmd activity …` は `am …` として判定する（`cmd -w …` のように先頭のオプションは読み飛ばす）。
 - `run-as <パッケージ> <コマンド…>` は包み語として扱い、パッケージ名（と `--user <番号>`）を読み飛ばして中のコマンドを判定する。結果は Medium 以上。コマンドが無い（アプリの権限でシェルを開く）・読めないオプションは High。
 - `dumpsys` は端末の状態を変える使い方を Medium にする: `set`・`reset`・`unplug`・`force-idle`・`unforce`・`step`・`enable`・`disable`・`whitelist`・`tempwhitelist`・`set-standby-bucket`・`run`・`--reset`・`--enable`・`--disable` などの語、`+` で始まる引数、`deviceidle`・`battery`・`jobscheduler`・`usagestats`・`power`・`netpolicy` のサービス名の後ろに引数があるもの。`dumpsys battery`・`dumpsys meminfo <pkg>` のような読み取りは Low のまま。
-- `mksh`・`ash`・`hush`・`toysh` も既存の interpreter（High）に足した（SSH の判定にも効く）。
+- `mksh`・`ash`・`hush`・`toysh`・`newgrp` も既存の interpreter（High）に足した（SSH の判定にも効く）。`su -c`・`script -c` は従来どおり interpreter で High。
+- 再監査で足した包み語は、オプションを一覧で読み、読めないオプション・シェルを起こすオプション（`flock -c`・`sg -c`・`runuser -c / -l`・`systemd-run -S`・`taskset -p`・`chrt -p`・`setpriv -d` など）・コマンドが無い形（`chroot <root>`・`nsenter`・`unshare`・`runuser`・`setpriv`・`prlimit`・`systemd-run` だけ。シェルが起きる）は High。前に読む語（`taskset` のマスク、`chrt` の優先度、`chroot` の root、`flock` のファイル、`sg` のグループ）は読み飛ばす。`chroot`・`nsenter`・`unshare`・`sg`・`runuser`・`setpriv`・`systemd-run` は `sudo` と同じく `RequireApprovalSudo` の対象。SSH の判定（`risk.go` の `wrappers`）も同じ表を使う。`toolbox`（古い Android の multi-call）は `toybox` と同じ。
+- **後ろの語の保険**（`laterHighCommand`）: 知らない命令（既定の Medium）や Android の規則で Medium になった命令の後ろに、それだけで High の命令名（`rm`・`dd`・`reboot`・`mkfs*` など `destructiveCommand` の名前、interpreter、adb では High になる `pm`・`svc`・`wipe`・`sm`・`am`・`cmd`・`setprop` など）があれば High にする。包み語の一覧から漏れたものが出ても High が Medium に下がらないようにするため（引数を命令として実行するかは分からないので、厳しい側に倒す）。代わりに `git rm -r x`・`docker rm -f c`・`pip install dd`・`cp a /etc/passwd`（`passwd` と読む）・`input text kill` なども High になる。読み取り専用の許可一覧（`ls`・`cat`・`grep` など）に当たる命令は対象外で Low のまま。命令名のような語が 64 を超える部分は High（判定の手間を抑えるため）。
+- `cmd power reboot|shutdown` と `setprop sys.powerctl …` は `svc power reboot` と同じく High。
 
 ---
 
@@ -296,6 +299,7 @@ phase9-ux.md の「integrate（adb の接続先との組み合わせ）」にま
 | `TestADBBypassScreencapInline` | 承認省略で Low はその場で結果（画面つき）、High は承認待ち |
 | `TestADBRiskThroughWrappers` / `TestADBWrappedHighNeverBypassed`（final_audit_1227_test.go） | 包み語・toybox / busybox・`cmd activity`・`run-as` を挟んでも High は High、Medium の承認省略と自動通過で通らない |
 | `TestADBForcedHighBypassStillQueuesInstallUninstallLocalPush` | リスク上限 High の承認省略でも install / uninstall / ゲート PC のパスの push / 不正な指令は承認待ち |
+| `TestMoreExecWrappersStayHigh` | 再監査の例（`setsid`・`taskset`・`chrt`・… を挟んだ pm uninstall / rm -rf など）と後ろの語の保険が SSH・adb とも High、読み取りは Low のまま |
 | `TestADBUnboundRefusesConnAutoApproval` / `TestListADBDevicesRestrictsPath` / `TestADBDumpsysStateChangesNotLow` | `adb:auto` に自動通過を作らない、「検出」は adb だけを起動、状態を変える dumpsys は Medium 以上 |
 | `TestADBTimeout`、`TestADBNoAISession`、`TestADBToolsListed` | タイムアウト、AI セッション拒否、ツール一覧 |
 | frontend `editor.test.js` / `model.test.js` | ADB の欄・検出ボタン（2台の候補、1台なら自動入力）・保存内容・SSH の保存内容に adb 項目が混ざらない・変更検知 |

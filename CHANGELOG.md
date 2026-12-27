@@ -28,6 +28,7 @@ GUI 版・headless 版（Web 管理画面）の両方に入ります（コアと
   - `put_file` / `get_file` の `client_request_id` を別の中身・パス・向き・上書き・接続先で使い回すと `idempotency_conflict`
   - シリアルも無線 adb のアドレスも無い adb の接続先（`adb:auto`）には接続先の自動通過を設定できない（`auto_unsupported`）
   - 接続先の編集の「検出」（`ListADBDevices`）が起動するのは adb（ファイル名 `adb` / `adb.exe`）か保存済みの接続先の adbPath だけ。Web 管理画面からの呼び出しは管理監査に残す
+  - 再監査: `setsid` / `taskset` / `chrt` / `chroot` / `nsenter` / `unshare` / `flock` / `logwrapper` / `watch` / `strace` / `ltrace` / `sg` / `runuser` / `setpriv` / `prlimit` / `systemd-run`（と Android の `toolbox`）を包み語として読む（SSH・adb とも。`setsid rm -rf /` などが Medium だった）。読めないオプション・シェルを起こす形は High。`newgrp` は High。知らない命令の後ろに High の命令名（`rm`・`dd`・`reboot`・`pm uninstall`・`svc power reboot` など）があれば High にする保険を追加（厳しい側に倒すため `git rm -r`・`docker rm -f`・`sort -o /etc/passwd` なども High になる）。`cmd power reboot / shutdown` と `setprop sys.powerctl` は High。`adb_uninstall` と `adb_push`（local_path）のツール説明に、承認省略（リスク上限 High でも）が効かないことを書いた
   - 期限切れの要求の `next_action` は、出し直せない種類（ファイル転送・中身を送った `adb_install` / `adb_push`・AI セッションの行）に `resubmit_request` を案内しない
 
 ## Ver.20261102-01（v1.03）

@@ -604,6 +604,9 @@ func scanSessionCommands(line string, shell bool) (stateChange, detaches, danger
 				}
 				words = words[1:]
 			}
+			// Operands read before the command (taskset's mask, chroot's
+			// new root, flock's lock file).
+			words = words[min(spec.operands, len(words)):]
 		}
 		if len(words) == 0 {
 			// A bare assignment (N="v", N=$x) the standalone parser could
