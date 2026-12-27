@@ -386,7 +386,7 @@
         <!-- TODO: screenshot — 複数タブのターミナル、上部のサーバータブ、新しいサイドバー、接続先編集画面の画像をここに追加する -->
         <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.n5.h">パスワードは OS のキーチェーンへ</h4><p data-i18n="v1.n5.p">接続先のパスワードは SQLite ではなく、OS のキーチェーン（macOS のキーチェーン、Windows の資格情報マネージャー、Linux の Secret Service）に保存します。キーチェーンが使えないときも、平文で DB に書くことはしません（そのセッションの間だけ使うことはできます）。DB に残っていた平文のパスワードは、起動時にキーチェーンへ移します。SSH 鍵のパスフレーズは既定では保存せず、入力するときに「キーチェーンに保存する」を選んだときだけ保存します。headless では保存先を <code>keychain</code> / <code>file</code>（0600 の <code>secrets.json</code>）/ <code>env</code> から選べます。</p></div></li>
         <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.d6.h">接続先の管理と編集画面</h4><p data-i18n="v1.d6.p">接続先は名前ではなく不変の ID で管理するため、名前を変えても履歴やタブがついてきます。パスワードは保存後に画面へ返しません（空欄のまま保存すれば、保存済みの値を保ちます）。「接続テスト」は保存前の入力でも試せて、保存済みの状態は書き換えません。編集画面には「保存済み／未保存の変更あり」を表示し、未保存のまま移ろうとすると確認します。</p></div></li>
-        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.d8.h">MCP：結果の取得・再送・終了コード</h4><p data-i18n="v1.d8.p"><code>get_request_status</code> で、承認キューに入った要求の状態と結果を取得できます（<code>wait_seconds</code> で最大 60 秒待てます）。<code>client_request_id</code> を付ければ、24 時間以内の再送は新しく実行せず、同じ <code>request_id</code> を返します。結果には <code>exit_code</code> が入り、失敗は <code>isError</code> で判定できます。</p></div></li>
+        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.d8.h">MCP：結果の取得・再送・終了コード</h4><p data-i18n="v1.d8.p"><code>get_request_status</code> で、承認キューに入った要求の状態と結果を取得できます（<code>wait_seconds</code> で最大 45 秒待てます。推奨 30〜45 秒。終わったかは <code>finished</code> で分かります）。<code>client_request_id</code> を付ければ、24 時間以内の再送は新しく実行せず、同じ <code>request_id</code> を返します。結果には <code>exit_code</code> が入り、失敗は <code>isError</code> で判定できます。</p></div></li>
       </ul>
 
       <h3 class="v1-group"><span class="pill done" data-i18n="v1.safe.pill">安全</span><span data-i18n="v1.safe.h">承認と実行の守りを固める</span></h3>
@@ -668,7 +668,7 @@
       "v1.d6.h": "接続先の管理と編集画面",
       "v1.d6.p": "接続先は名前ではなく不変の ID で管理するため、名前を変えても履歴やタブがついてきます。パスワードは保存後に画面へ返しません（空欄のまま保存すれば、保存済みの値を保ちます）。「接続テスト」は保存前の入力でも試せて、保存済みの状態は書き換えません。編集画面には「保存済み／未保存の変更あり」を表示し、未保存のまま移ろうとすると確認します。",
       "v1.d8.h": "MCP：結果の取得・再送・終了コード",
-      "v1.d8.p": "<code>get_request_status</code> で、承認キューに入った要求の状態と結果を取得できます（<code>wait_seconds</code> で最大 60 秒待てます）。<code>client_request_id</code> を付ければ、24 時間以内の再送は新しく実行せず、同じ <code>request_id</code> を返します。結果には <code>exit_code</code> が入り、失敗は <code>isError</code> で判定できます。",
+      "v1.d8.p": "<code>get_request_status</code> で、承認キューに入った要求の状態と結果を取得できます（<code>wait_seconds</code> で最大 45 秒待てます。推奨 30〜45 秒。終わったかは <code>finished</code> で分かります）。<code>client_request_id</code> を付ければ、24 時間以内の再送は新しく実行せず、同じ <code>request_id</code> を返します。結果には <code>exit_code</code> が入り、失敗は <code>isError</code> で判定できます。",
       "v1.safe.pill": "安全",
       "v1.safe.h": "承認と実行の守りを固める",
       "v1.d1.h": "ブラウザ経由の攻撃を遮断",
@@ -833,7 +833,7 @@
       "v1.d6.h": "Host management and the edit screen",
       "v1.d6.p": "Hosts are tracked by an immutable ID rather than by name, so history and tabs follow a rename. Passwords are never sent back to the screen after saving (saving with the field left blank keeps the stored value). \"Test connection\" works on unsaved input and does not overwrite the saved state. The edit screen shows \"Saved / Unsaved changes\" and asks before you leave with unsaved changes.",
       "v1.d8.h": "MCP: fetching results, retries, exit codes",
-      "v1.d8.p": "<code>get_request_status</code> returns the state and result of a request in the approval queue (<code>wait_seconds</code> lets it wait up to 60 seconds). With a <code>client_request_id</code>, a retry within 24 hours does not run again and returns the same <code>request_id</code>. Results include <code>exit_code</code>, and failures can be detected with <code>isError</code>.",
+      "v1.d8.p": "<code>get_request_status</code> returns the state and result of a request in the approval queue (<code>wait_seconds</code> waits up to 45 seconds; 30-45 is recommended, and <code>finished</code> tells you when it is done). With a <code>client_request_id</code>, a retry within 24 hours does not run again and returns the same <code>request_id</code>. Results include <code>exit_code</code>, and failures can be detected with <code>isError</code>.",
       "v1.safe.pill": "Safety",
       "v1.safe.h": "Tighter approval and execution",
       "v1.d1.h": "Blocking attacks through the browser",

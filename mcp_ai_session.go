@@ -541,7 +541,7 @@ func (a *App) sendLineTool(ctx context.Context, backend mcpAISessionBackend, own
 func sendLineNextAction(view mcpAISessionSendView) string {
 	switch view.State {
 	case statePending:
-		return fmt.Sprintf("awaiting human approval: call get_request_status with request_id %s and wait_seconds; when it is final, call read_output with since_cursor=%d", view.RequestID, view.CursorBefore)
+		return fmt.Sprintf("awaiting human approval: call get_request_status with request_id %s and wait_seconds=30-45; when finished is true, call read_output with since_cursor=%d", view.RequestID, view.CursorBefore)
 	case stateRunning, stateAutoRunning:
 		return fmt.Sprintf("still running: call read_output with since_cursor=%d and wait_seconds, or get_request_status; interrupt stops it", view.CursorBefore)
 	}

@@ -165,7 +165,7 @@
 
 - 送信行は `command_requests` の1行なので、`get_request_status(request_ids, wait_seconds)` で承認と実行を待てる（変更は不要）。`requestView` に `session_id` と `session_seq` を足すだけにする（結線）。
 - 行の出力（`stdout`）は、行が始まってから終わるまでのテキストを MaxOutputKB で切ったもの。セッション全体の流れは read_output で読む。
-- エージェントの典型的な流れ：`send_line` → `pending` なら `get_request_status(wait_seconds=60)` を繰り返す → `succeeded` / `failed` になったら `read_output(since_cursor=cursor_before)`。
+- エージェントの典型的な流れ：`send_line` → `pending` なら `get_request_status(wait_seconds=30〜45)` を `finished: true` になるまで繰り返す（u02 で最大 45 に丸めるよう変更）→ 終わったら `read_output(since_cursor=cursor_before)`。
 
 ### 2.9 状態の列挙
 

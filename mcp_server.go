@@ -34,6 +34,19 @@ var requestStates = []string{
 	stateInterrupted, stateAutoRunning, stateAutoSucceeded, stateAutoFailed,
 }
 
+// finalRequestStates are the terminal states: a request in one of them will
+// not change again, so an agent stops polling (u02). requestIsFinal agrees.
+var finalRequestStates = []string{
+	stateSucceeded, stateFailed, stateRejected, stateExpired, stateWithdrawn,
+	stateInterrupted, stateAutoSucceeded, stateAutoFailed,
+}
+
+// mcpStatusMaxWait caps get_request_status's long-poll (u02). Many MCP
+// clients cut a tool call off at about 60 s, so a 60 s wait raced their
+// timeout; longer requests are rounded down, not refused. It is a var only
+// so a test can shorten it to prove the real wait is capped.
+var mcpStatusMaxWait = 45
+
 var errorKinds = []string{"connect", "auth", "credential_unavailable", "hostkey", "hostkey_unknown", "timeout", "exit_nonzero", "canceled"}
 
 type rpcRequest struct {
@@ -631,11 +644,19 @@ func (a *App) requestStatusTool(ctx context.Context, caller mcpCaller, args requ
 	if len(args.RequestIDs) == 0 || len(args.RequestIDs) > 20 {
 		return nil, invalidParams("request_ids must contain 1-20 ids")
 	}
-	if args.WaitSeconds < 0 || args.WaitSeconds > 60 {
-		return nil, invalidParams("wait_seconds must be 0-60")
+	// Out-of-range waits are rounded into 0-mcpStatusMaxWait instead of
+	// refused, and the answer says so (u02).
+	applied := min(max(args.WaitSeconds, 0), mcpStatusMaxWait)
+	waitInfo := map[string]any{
+		"requested_seconds": args.WaitSeconds,
+		"applied_seconds":   applied,
+		"clamped":           applied != args.WaitSeconds,
+	}
+	if applied != args.WaitSeconds {
+		waitInfo["message"] = fmt.Sprintf("wait_seconds was rounded to %d (allowed 0-%d; 30-45 recommended)", applied, mcpStatusMaxWait)
 	}
 	includeOutput := args.IncludeOutput == nil || *args.IncludeOutput
-	wait := time.Duration(args.WaitSeconds) * time.Second
+	wait := time.Duration(applied) * time.Second
 	// An agent token may only read its own agent's requests (N12): another
 	// agent's request answers not_found, exactly as an unknown ID would (so
 	// it also ends a long-poll at once). The shared token and an
@@ -670,7 +691,7 @@ func (a *App) requestStatusTool(ctx context.Context, caller mcpCaller, args requ
 		views = a.requestStatus(ctx, caller, ids, wait, includeOutput)
 	}
 	if len(foreign) == 0 {
-		return toolResult(map[string]any{"requests": views}, false), nil
+		return toolResult(statusResult(views, waitInfo), false), nil
 	}
 	// Put the not_found entries back in the order the agent asked.
 	out := make([]map[string]any, 0, len(args.RequestIDs))
@@ -683,7 +704,25 @@ func (a *App) requestStatusTool(ctx context.Context, caller mcpCaller, args requ
 		out = append(out, views[next])
 		next++
 	}
-	return toolResult(map[string]any{"requests": out}, false), nil
+	return toolResult(statusResult(out, waitInfo), false), nil
+}
+
+// statusResult is get_request_status's answer: the entries, how long it
+// actually waited, the terminal states, and whether every entry is done.
+// An unknown ID counts as done: polling it again cannot change it.
+func statusResult(views []map[string]any, waitInfo map[string]any) map[string]any {
+	all := true
+	for _, v := range views {
+		if f, ok := v["finished"].(bool); ok && !f {
+			all = false
+		}
+	}
+	return map[string]any{
+		"requests":     views,
+		"all_finished": all,
+		"final_states": finalRequestStates,
+		"wait":         waitInfo,
+	}
 }
 
 // requestOwner returns the agent that made request id (memory first, then
@@ -709,6 +748,7 @@ func requestView(req CommandRequest, includeOutput bool) map[string]any {
 		"request_id":        req.ID,
 		"connection":        req.Host,
 		"state":             req.Status,
+		"finished":          requestIsFinal(req.Status),
 		"risk":              req.Risk,
 		"requested_command": req.Command,
 		"executed_command":  req.ExecutedCommand,
@@ -761,7 +801,7 @@ func executeView(req CommandRequest) map[string]any {
 	out["requires_approval"] = !autoExecuted
 	switch {
 	case !requestIsFinal(req.Status):
-		out["next_action"] = "call get_request_status with this request_id and wait_seconds to receive the result"
+		out["next_action"] = "call get_request_status with this request_id and wait_seconds=30-45; repeat until finished is true"
 	case req.ErrorKind == "hostkey_unknown":
 		out["next_action"] = "the host key is not trusted yet; ask the human to connect once from the ssh-gete GUI and verify the fingerprint"
 	}
@@ -908,7 +948,8 @@ func mcpTools() []map[string]any {
 	requestProps := map[string]any{
 		"request_id":        str("要求 ID"),
 		"connection":        str("解決済みの接続先名"),
-		"state":             map[string]any{"type": "string", "enum": requestStates},
+		"state":             map[string]any{"type": "string", "enum": requestStates, "description": "状態。終端状態は " + strings.Join(finalRequestStates, " / ") + "（これ以上変わらない）。pending / running / auto_running は途中"},
+		"finished":          boolean("終端状態（これ以上変わらない）なら true。true になったら待つのをやめてよい"),
 		"risk":              map[string]any{"type": "string", "enum": []string{"Low", "Medium", "High"}},
 		"requested_command": str("要求されたコマンド"),
 		"executed_command":  str("実際に実行した（する）コマンド。承認時に人間が修正した場合は異なる"),
@@ -1024,20 +1065,28 @@ func mcpTools() []map[string]any {
 		{
 			"name":        "get_request_status",
 			"title":       "要求の状態を取得",
-			"description": "request_id の状態と結果を返します。エージェント用トークンで認証した場合、ほかのエージェントの要求は not_found になります。wait_seconds を指定すると、いずれかの要求が終了状態（succeeded / failed / rejected など）になるかその秒数が経つまで待ってから返します。",
+			"description": "request_id の状態と結果を返します。エージェント用トークンで認証した場合、ほかのエージェントの要求は not_found になります。wait_seconds を指定すると、いずれかの要求が終端状態になるかその秒数が経つまで待ってから返します。wait_seconds は 30〜45 秒を推奨します（多くの MCP クライアントは約 60 秒で呼び出しを打ち切るため）。最大 45 秒で、範囲外の値は拒否せず 0〜45 に丸め、wait.clamped と wait.applied_seconds で知らせます。終わったかどうかは各要求の finished（true なら終端状態）か all_finished で判定してください。終端状態は " + strings.Join(finalRequestStates, " / ") + " です。finished が false の間は同じ呼び出しを繰り返します。",
 			"annotations": map[string]any{"title": "要求の状態を取得", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"request_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 20},
-					"wait_seconds":   map[string]any{"type": "integer", "minimum": 0, "maximum": 60, "description": "状態が変わるまで待つ最大秒数（既定 0）"},
+					"wait_seconds":   map[string]any{"type": "integer", "description": "終端状態になるまで待つ最大秒数（既定 0・最大 45・推奨 30〜45）。範囲外は 0〜45 に丸めます"},
 					"include_output": boolean("stdout/stderr を含める（既定 true）"),
 				},
 				"required":             []string{"request_ids"},
 				"additionalProperties": false,
 			},
 			"outputSchema": withErrors(map[string]any{
-				"requests": map[string]any{"type": "array", "items": object(requestProps)},
+				"requests":     map[string]any{"type": "array", "items": object(requestProps)},
+				"all_finished": boolean("すべての要求が終端状態（または not_found）なら true"),
+				"final_states": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "終端状態の一覧（これ以上変わらない state）"},
+				"wait": object(map[string]any{
+					"requested_seconds": map[string]any{"type": "integer", "description": "指定された wait_seconds"},
+					"applied_seconds":   map[string]any{"type": "integer", "description": "実際に待った上限秒数（0〜45）"},
+					"clamped":           boolean("wait_seconds を範囲内に丸めたか"),
+					"message":           str("丸めたときの説明"),
+				}),
 			}),
 		},
 		{

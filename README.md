@@ -99,6 +99,9 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 | `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可） |
 | `request_command_execution` | 同上 |
 | `get_command_history` | 承認キューと履歴を取得 |
+| `get_request_status` | 要求の状態と結果を取得。`wait_seconds` で終わるまで待てる |
+
+`get_request_status` の `wait_seconds` は **30〜45 秒を推奨**します（最大 45。多くの MCP クライアントは 1 回の呼び出しを約 60 秒で打ち切るため）。範囲外の値は拒否せず 0〜45 に丸め、結果の `wait.clamped` / `wait.applied_seconds` で知らせます。終わったかどうかは各要求の `finished`（`true` なら終端状態で、これ以上変わらない）か `all_finished` で判定し、`false` の間は同じ呼び出しを繰り返してください。終端状態の一覧は結果の `final_states` に入ります。
 
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
 
