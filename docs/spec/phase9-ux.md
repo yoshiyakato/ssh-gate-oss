@@ -66,6 +66,7 @@
 - 承認画面（GUI・Web 共通）の「承認して実行」の横で「この接続先の <risk> 以下の命令を 8時間・24時間・7日間 自動で通す」を選べる。選ぶと確認ダイアログのあと `ApproveCommandWithAutoApproval(id, command, hours)` で承認・実行し、自動通過を作る。
 - 範囲：同じ接続先 ID かつ承認時の `ユーザー@ホスト:ポート`（接続先を編集して実行先が変わると効かない）、承認したコマンドの risk 以下。**High は作れず、通しもしない（常に毎回承認）。** どのエージェントの要求にも効く。
 - 効かない場合：`force_queue`、設定の承認必須ルール（sudo・本番タグ・書き込み系）に当たるコマンド。作る時点で必ず効かないもの（書き込み系ルールが有効な Medium、本番ルールが有効な本番タグの接続先）は `auto_rule` で断る。High は `auto_high`、AI セッションの行・ファイル転送・adb の install / push の要求と、シリアルも無線 adb のアドレスも決めていない adb の接続先（指紋 `adb:auto`）は `auto_unsupported`、期間が 8/24/168 以外は `invalid`。いずれも要求は承認待ちのまま。
+- **注意（正直な限界）**: リスク判定は文字列の型を見る最善努力の検査で、すべての危険な命令を見分けられるわけではない。承認省略や接続先の自動通過を Medium まで許すと、判定が High と見抜けなかった命令は人の目を通らずに実行されうる。Medium の自動通過・承認省略は、それが許される接続先だけで使うこと。
 - 監査：自動で通した要求も `command_requests` に `decided_by = auto:<AUTO-…>` で残る（`execute_command` の答えは `auto_executed=true`・`auto_approval_id`）。自動通過そのものは `conn_auto_approvals` 表に残し、期限切れ・取り消し（`revoked_at`）後も消さない。Web からの設定・取り消しは管理監査（admin_audit）にも残る。
 - 一覧と取り消し：コマンド画面の「自動通過中」に有効なものを出し（接続先・範囲・期限・通した数・元の要求）、1件ずつ、またはすべてを即時に取り消せる（`RevokeConnAutoApproval` / `RevokeAllConnAutoApprovals`）。取り消し後の次の要求から承認待ちに戻る。
 - 再起動後も有効なものは読み込み直す。表の追加だけなので DB の user_version は上げない。

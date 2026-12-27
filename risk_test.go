@@ -71,7 +71,9 @@ func TestClassifyRiskAllowList(t *testing.T) {
 		// passwd: over-strict on purpose.
 		{"sort -o /etc/passwd x", "High"},
 		{"sort -o out.txt in.txt", "Medium"},
-		{"git -c core.pager=x log", "Medium"},
+		// core.pager is a program git starts (third recheck): High.
+		{"git -c core.pager=x log", "High"},
+		{"git -c color.ui=always log", "Medium"},
 		{"date -s 2020-01-01", "Medium"},
 		{"hostname evil", "Medium"},
 

@@ -650,3 +650,101 @@ func TestQuotedCommandsInsideArgumentsStayHigh(t *testing.T) {
 		t.Errorf("am start VIEW: %s", got)
 	}
 }
+
+// Third recheck: a generic rule instead of examples. For a command not on
+// the read-only list, any argument (whole, after '=', after a short option
+// letter) with shell metacharacters is High, and one with spaces is read as
+// a shell line; options that launch a program (man -P, git grep -O, git -c
+// core.pager, ssh -o ProxyCommand) are High whatever their value.
+func TestHiddenCommandsInArgumentsGenericRule(t *testing.T) {
+	high := []string{
+		// (1) quoted words without spaces
+		"ssh host 'id;reboot'",
+		"ssh host ';reboot'",
+		"ssh host 'id&&reboot'",
+		"ssh host 'id|sh'",
+		"ssh host '$(reboot)'",
+		"ssh host '`reboot`'",
+		"ssh host 'rm${IFS}-rf${IFS}/x'",
+		"ssh host 'rm$IFS-rf$IFS/x'",
+		"ssh host '(reboot)'",
+		"tmux new 'id;reboot'",
+		"tmux new-session -d 'id&&reboot'",
+		"screen -dm 'id;reboot'",
+		"capsh -- -c 'id;reboot'",
+		"foo -c 'id;shutdown'",
+		"foo 'a>b'",
+		"foo '{x}'",
+		// (2) option-attached values
+		"foo --cmd='rm -rf /'",
+		"foo -e'rm -rf /'",
+		"ssh -o 'ProxyCommand=rm -rf /' host",
+		"ssh -oProxyCommand='id;reboot' host",
+		"git -c core.pager='rm -rf /' grep x",
+		"man --pager='rm -rf /' ls",
+		"man -H'rm -rf /' ls",
+		"man --html='rm -rf /' ls",
+		"man --pag='rm -rf /' ls",
+		"git grep -O'rm -rf /' x",
+		"git grep --open-files-in-pager='rm -rf /' x",
+		"git grep --open='rm -rf /' x",
+		// launch options are High whatever the value
+		"man -P less ls",
+		"man --pager=less ls",
+		"man -H ls",
+		"man --html=firefox ls",
+		"git grep -O x",
+		"git grep -Ovim x",
+		"git grep --open-files-in-pager x",
+		"git -c core.pager=less log",
+		"git -c core.sshCommand=ssh fetch",
+		"git -ccore.pager=less log",
+		"git -c alias.x=!id x",
+		"ssh -o ProxyCommand=nc host",
+		"ssh -o 'ProxyCommand nc' host",
+		"ssh -oLocalCommand=id host",
+		"ssh -o PermitLocalCommand=yes host",
+		"ssh -F cfg host",
+		"scp -o ProxyCommand=nc a host:b",
+	}
+	for _, c := range high {
+		if got := classifyRisk(c); got != "High" {
+			t.Errorf("ssh %q: %s, want High", c, got)
+		}
+	}
+	stays := map[string]string{
+		"grep 'rm -rf' /var/log/x":            "Low",
+		"grep 'a|b' f":                        "Low",
+		"grep -E '(a|b)$' f":                  "Low",
+		"echo 'rm -rf /'":                     "Low",
+		"echo 'a;b'":                          "Low",
+		"cat '/var/log/my app.log'":           "Low",
+		"git log --grep 'fix (x)'":            "Low",
+		"ssh host 'id'":                       "Medium",
+		"ssh host 'ls -la /tmp'":              "Medium",
+		"ssh -o ConnectTimeout=5 host uptime": "Medium",
+		"ssh -p 22 host uptime":               "Medium",
+		"git -c color.ui=always grep x":       "Medium",
+		"git grep -n reboot":                  "Medium",
+		"man ls":                              "Medium",
+		"man 5 passwd":                        "Medium",
+		"man 'id;reboot'":                     "Medium", // a page name is looked up, not run
+		"git commit -m 'fix rm; reboot (x)'":  "Medium",
+		"git commit -am 'a && b'":             "Medium",
+		"git commit --message='$(x) | y'":     "Medium",
+		"git commit -m reboot":                "Medium",
+		"git tag -a v1 -m 'release (1)'":      "Medium",
+		"git merge -m 'merge; x' dev":         "Medium",
+		"docker run -e 'A=b c' img":           "Medium",
+		"sed -i 's/a/b/' f":                   "Medium",
+	}
+	for c, want := range stays {
+		if got := classifyRisk(c); got != want {
+			t.Errorf("ssh %q: %s, want %s", c, got, want)
+		}
+	}
+	// The git message exemption covers only the message.
+	if got := classifyRisk("git commit -m x 'id;reboot'"); got != "High" {
+		t.Errorf("git commit with a second quoted word: %s", got)
+	}
+}

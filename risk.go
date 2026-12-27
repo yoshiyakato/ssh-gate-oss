@@ -712,21 +712,35 @@ const laterHighChecks = 64
 // never run (man, type, whatis, apropos, locate, git grep, dpkg -l,
 // apt show) are left as they are (namesOnlyCommand).
 func laterHighCommand(name string, args []string, later laterHighRule, line lineRule) string {
+	if why := launchOptionHigh(name, args); why != "" {
+		return why
+	}
 	if namesOnlyCommand(name, args) {
 		return ""
 	}
+	skip := messageWords(name, args)
 	checks := 0
 	for i, w := range args {
-		if strings.ContainsAny(w, " \t") {
-			if checks++; checks > laterHighChecks {
-				return "命令名のような語が多すぎて判定できない"
-			}
-			if line != nil && line(w).risk == "High" {
-				return "引用符の中の命令（" + reasonName(w) + "）が High（sh -c などで実行されうる）"
-			}
+		if skip[i] {
 			continue
 		}
-		if strings.HasPrefix(w, "-") {
+		// Third recheck: the whole word, its value after '=' and the value
+		// attached to a short option (-e'…') may be run by sh -c (ssh host
+		// 'id;reboot', foo --cmd='rm -rf /', ssh -oProxyCommand=…).
+		for _, part := range wordValues(w) {
+			if strings.ContainsAny(part, shellMetaChars) {
+				return "引数（" + reasonName(part) + "）にシェルの記号（; & | $ ` ( ) { } < >）があり sh -c などで実行されうる"
+			}
+			if strings.ContainsAny(part, " \t") {
+				if checks++; checks > laterHighChecks {
+					return "命令名のような語が多すぎて判定できない"
+				}
+				if line != nil && line(part).risk == "High" {
+					return "引用符の中の命令（" + reasonName(part) + "）が High（sh -c などで実行されうる）"
+				}
+			}
+		}
+		if strings.ContainsAny(w, " \t") || strings.HasPrefix(w, "-") {
 			continue
 		}
 		base := path.Base(w)
@@ -748,6 +762,132 @@ func laterHighCommand(name string, args []string, later laterHighRule, line line
 		}
 		if high {
 			return "後ろの語 " + reasonName(base) + " が削除・停止など元に戻せない命令として実行されうる"
+		}
+	}
+	return ""
+}
+
+// shellMetaChars in an argument of a command the classifier does not know
+// make the line High: the program may hand it to sh -c. (Unquoted they are
+// already High in opaqueReason; these come from single-quoted words.)
+const shellMetaChars = ";&|$`(){}<>\n"
+
+// wordValues are the parts of an argument checked for a hidden command: the
+// whole word, the part after the first '=', and for -x… the part after the
+// option letter.
+func wordValues(w string) []string {
+	out := []string{w}
+	if _, v, ok := strings.Cut(w, "="); ok && v != "" {
+		out = append(out, v)
+	}
+	if len(w) > 2 && w[0] == '-' && w[1] != '-' && isASCIILetter(w[1]) {
+		out = append(out, w[2:])
+	}
+	return out
+}
+
+func isASCIILetter(c byte) bool { return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') }
+
+// messageWords marks the message of git commit / tag / merge -m (and
+// --message): a message is stored, not run, so it is not scanned.
+func messageWords(name string, args []string) map[int]bool {
+	if name != "git" || len(args) == 0 {
+		return nil
+	}
+	switch args[0] {
+	case "commit", "tag", "merge":
+	default:
+		return nil
+	}
+	skip := map[int]bool{}
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--message" || a == "-m":
+			skip[i+1] = true
+			i++
+		case strings.HasPrefix(a, "--message="):
+			skip[i] = true
+		case len(a) > 1 && a[0] == '-' && a[1] != '-':
+			// A short cluster: -am msg, -mmsg, -am'msg'.
+			if j := strings.IndexByte(a, 'm'); j > 0 {
+				if j == len(a)-1 {
+					skip[i+1] = true
+					i++
+				} else {
+					skip[i] = true
+				}
+			}
+		}
+	}
+	return skip
+}
+
+// gitLaunchKeys are git -c keys whose value git runs as a program.
+var gitLaunchKeys = []string{
+	"core.pager", "core.sshcommand", "core.editor", "core.fsmonitor", "core.hookspath", "core.askpass", "core.gitproxy",
+	"diff.external", "sequence.editor", "credential.helper", "gpg.program", "gpg.ssh.program", "gpg.x509.program",
+	"uploadpack.packobjectshook", "web.browser", "merge.tool", "diff.tool", "pager.", "alias.", "filter.", "difftool.",
+	"mergetool.", "browser.", "man.", "remote.", "url.", "include.", "includeif.", "credential.", "ssh.", "protocol.",
+}
+
+// sshLaunchKeys are ssh -o options that run a local or remote command.
+var sshLaunchKeys = []string{"proxycommand", "localcommand", "knownhostscommand", "permitlocalcommand", "remotecommand", "match", "include"}
+
+// launchOptionHigh reports an option that makes the program start another
+// program, whatever its value says: man -P / --pager / -H / --html (and
+// abbreviations), git grep -O / --open-files-in-pager, git -c core.pager=…
+// and similar keys, ssh / scp / sftp -o ProxyCommand=… and -F.
+func launchOptionHigh(name string, args []string) string {
+	switch name {
+	case "man":
+		if hasShortFlag(args, 'P') || hasShortFlag(args, 'H') || hasArgPrefix(args, "--pag", "--htm", "--browser") ||
+			hasArg(args, "--pager", "--html") {
+			return "man のページャ・ブラウザの指定は任意の命令を起動する"
+		}
+	case "git":
+		for i, a := range args {
+			var kv string
+			switch {
+			case a == "-c" && i+1 < len(args):
+				kv = args[i+1]
+			case strings.HasPrefix(a, "-c") && len(a) > 2:
+				kv = a[2:]
+			case strings.HasPrefix(a, "--config-env"):
+				return "git --config-env は設定値で命令を起動できる"
+			}
+			if kv != "" {
+				key, _, _ := strings.Cut(strings.ToLower(kv), "=")
+				for _, k := range gitLaunchKeys {
+					if key == k || (strings.HasSuffix(k, ".") && strings.HasPrefix(key, k)) {
+						return "git -c " + reasonName(key) + " は命令を起動する設定"
+					}
+				}
+			}
+		}
+		if len(args) > 0 && args[0] == "grep" && (hasShortFlag(args[1:], 'O') || hasArgPrefix(args[1:], "--open")) {
+			return "git grep -O / --open-files-in-pager は任意の命令を起動する"
+		}
+	case "ssh", "scp", "sftp", "slogin", "autossh":
+		for i, a := range args {
+			var opt string
+			switch {
+			case a == "-F" || (strings.HasPrefix(a, "-F") && len(a) > 2):
+				return name + " -F（設定ファイル）は ProxyCommand などで命令を起動できる"
+			case a == "-o" && i+1 < len(args):
+				opt = args[i+1]
+			case strings.HasPrefix(a, "-o") && len(a) > 2:
+				opt = a[2:]
+			}
+			if opt != "" {
+				fields := strings.FieldsFunc(opt, func(r rune) bool { return r == '=' || r == ' ' || r == '\t' })
+				if len(fields) == 0 {
+					return name + " -o の値を読み取れない"
+				}
+				if key := strings.ToLower(fields[0]); contains(sshLaunchKeys, key) {
+					return name + " -o " + reasonName(key) + " は命令を起動する"
+				}
+			}
 		}
 	}
 	return ""
