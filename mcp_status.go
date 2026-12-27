@@ -197,7 +197,7 @@ func (a *App) lookupViews(caller mcpCaller, entries []requestLookup, includeOutp
 		}
 		view := requestView(entry.Request, includeOutput)
 		transferView(view, entry.Request, includeOutput)
-		views = append(views, view)
+		views = append(views, a.withQueuePosition(view, entry.Request))
 	}
 	return views
 }

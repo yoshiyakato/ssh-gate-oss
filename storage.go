@@ -451,6 +451,9 @@ func (s *Store) migrate() error {
 		// resubmitted_from links a request made by resubmit_request to the
 		// one it replays (u05).
 		{"command_requests", "resubmitted_from", `ALTER TABLE command_requests ADD COLUMN resubmitted_from TEXT NOT NULL DEFAULT ''`},
+		// title / purpose are the agent's optional labels (件名・用途, u07).
+		{"command_requests", "title", `ALTER TABLE command_requests ADD COLUMN title TEXT NOT NULL DEFAULT ''`},
+		{"command_requests", "purpose", `ALTER TABLE command_requests ADD COLUMN purpose TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, col := range columns {
 		if err := addColumnIfMissing(tx, col.table, col.name, col.ddl); err != nil {
@@ -1089,7 +1092,7 @@ func (s *Store) importLegacyData(conns []Connection, settings *MCPSettings, toke
 
 const requestColumns = `id, connection_id, host, user, command, executed_command, reason, requested_by, requested_at,
 	risk, approved_risk, status, stdout, stderr, duration, decided_by, decided_at, finished_at, exit_code, error_kind,
-	client_request_id, expires_at, target_fp, timeout_seconds, transfer_json, redact_json, resubmitted_from`
+	client_request_id, expires_at, target_fp, timeout_seconds, transfer_json, redact_json, resubmitted_from, title, purpose`
 
 func scanRequest(scanner interface{ Scan(...any) error }) (CommandRequest, error) {
 	var req CommandRequest
@@ -1098,7 +1101,7 @@ func scanRequest(scanner interface{ Scan(...any) error }) (CommandRequest, error
 	err := scanner.Scan(&req.ID, &req.ConnectionID, &req.Host, &req.User, &req.Command, &req.ExecutedCommand,
 		&req.Reason, &req.RequestedBy, &req.RequestedAt, &req.Risk, &req.ApprovedRisk, &req.Status, &req.Stdout,
 		&req.Stderr, &req.Duration, &req.DecidedBy, &req.DecidedAt, &req.FinishedAt, &exitCode, &req.ErrorKind,
-		&req.ClientRequestID, &req.ExpiresAt, &req.TargetFP, &req.TimeoutSeconds, &transferJSON, &redactJSON, &req.ResubmittedFrom)
+		&req.ClientRequestID, &req.ExpiresAt, &req.TargetFP, &req.TimeoutSeconds, &transferJSON, &redactJSON, &req.ResubmittedFrom, &req.Title, &req.Purpose)
 	if err == nil {
 		req.Transfer, req.Redact = decodeTransferJSON(transferJSON), decodeRedactJSON(redactJSON)
 	}
@@ -1152,13 +1155,13 @@ func execInsertCommandRequest(db interface {
 		INSERT INTO command_requests (
 			id, connection_id, host, user, command, executed_command, reason, requested_by, requested_at,
 			risk, approved_risk, status, stdout, stderr, duration, decided_by, decided_at, finished_at,
-			exit_code, error_kind, client_request_id, expires_at, target_fp, timeout_seconds, transfer_json, redact_json, resubmitted_from,
+			exit_code, error_kind, client_request_id, expires_at, target_fp, timeout_seconds, transfer_json, redact_json, resubmitted_from, title, purpose,
 			created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		req.ID, req.ConnectionID, req.Host, req.User, req.Command, req.ExecutedCommand, req.Reason, req.RequestedBy,
 		req.RequestedAt, req.Risk, req.ApprovedRisk, req.Status, req.Stdout, req.Stderr, req.Duration, req.DecidedBy,
 		req.DecidedAt, req.FinishedAt, nullableInt(req.ExitCode), req.ErrorKind, req.ClientRequestID, req.ExpiresAt, req.TargetFP,
-		req.TimeoutSeconds, encodeTransferJSON(req.Transfer), encodeRedactJSON(req.Redact), req.ResubmittedFrom, createdAt, nowRFC3339(),
+		req.TimeoutSeconds, encodeTransferJSON(req.Transfer), encodeRedactJSON(req.Redact), req.ResubmittedFrom, req.Title, req.Purpose, createdAt, nowRFC3339(),
 	)
 	return err
 }

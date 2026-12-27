@@ -30,6 +30,7 @@ SSH に加えて、**シリアルポート**の対話コンソールも内蔵し
 - **MCP サーバー内蔵** — JSON-RPC 2.0 over HTTP で `list_hosts` / `execute_command` / `request_command_execution` / `get_command_history` を提供。
 - **リスク分類** — コマンドを High / Medium / Low に推定し、その理由（`risk_reasons`）と一緒に承認画面とエージェントへ返す。`cat '/var/log/my app.log'` のような単一引用符の引数は中身を文字どおりに読むので、読み取り系なら Low のまま。
 - **接続先の自動通過** — 承認画面で「この接続先の同じリスク以下の命令を 8時間・24時間・7日間 自動で通す」を選べる。High は常に毎回承認。自動で通した分も履歴に `auto:` 付きで残り、「自動通過中」の一覧からすぐ取り消せる（GUI・Web 管理画面とも）。
+- **承認待ちの通知** — 要求に件名（`title`）と用途（`purpose`）を付けられ、承認画面・一覧・履歴に表示。承認待ちが来ると OS の通知（GUI）／ブラウザ通知（headless）と、任意の Webhook（Teams 互換）で知らせます。
 - **監査ログ** — 全要求・実行結果・所要時間を SQLite に記録。接続先を消しても履歴は残す。
 - **ライブターミナル（SSH / シリアル）** — 承認フローとは別に、人間が直接操作する対話端末。接続先に種別（SSH/Serial）を持たせ、ターミナルはそれに従属する。
 - **ローカル完結・最小保持** — 既定の待受は `127.0.0.1:8787`。SSH 鍵パスフレーズは保存せずメモリのみ。任意で Bearer 認証。
@@ -99,17 +100,28 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 | `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別） |
 | `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可）。`approval_ttl`（`1h` / `8h` / `24h` / `7d` など）で承認待ちの期限を選べる |
 | `request_command_execution` | 同上 |
-| `get_request_status` | 要求の状態と結果を取得。`wait_seconds` で終わるまで待てる。期限切れは `state=expired`・`expired=true` |
+| `get_request_status` | 要求の状態と結果を取得。`wait_seconds` で終わるまで待てる。承認待ちなら `queue_position` / `queue_length` も返す。期限切れは `state=expired`・`expired=true` |
 | `resubmit_request` | 期限切れなどの要求を、同じ中身の新しい要求として出し直す（新旧の `request_id` を返す） |
 | `get_command_history` | 承認キューと履歴を取得 |
 | `put_file` / `get_file` | SFTP でファイルを書き込む / 読み取る（必ず承認キュー経由。承認画面にファイル名・サイズ・方向・SHA-256 を表示。上限は「ファイル転送の上限（KB）」、既定 1024 KB。上書きは `overwrite=true` のときだけ） |
 
 `get_request_status` の `wait_seconds` は **30〜45 秒を推奨**します（最大 45。多くの MCP クライアントは 1 回の呼び出しを約 60 秒で打ち切るため）。範囲外の値は拒否せず 0〜45 に丸め、結果の `wait.clamped` / `wait.applied_seconds` で知らせます。終わったかどうかは各要求の `finished`（`true` なら終端状態で、これ以上変わらない）か `all_finished` で判定し、`false` の間は同じ呼び出しを繰り返してください。終端状態の一覧は結果の `final_states` に入ります。
 
+`execute_command` には任意で `title`（件名・1行・120 文字まで）と `purpose`（用途・1000 文字まで）を付けられます。承認する人は REQ- の ID ではなく件名で要求を見分けられ、通知にも件名が出ます。
+
+```json
+{"host": "db-01", "command": "pg_dump -s app", "agent_name": "claude-desktop",
+ "title": "P-252 スキーマ取得", "purpose": "移行前のスキーマ差分を確認するため", "reason": "読み取りのみ"}
+```
+
+承認待ちの通知は「MCP待受設定」の「承認待ちの通知」で設定します（GUI は OS の通知、headless はブラウザ通知。Webhook URL は両方で使えます）。
+
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
 
 base64 をコマンドに貼り込む代わりに `put_file` / `get_file` を使ってください。`get_file` の内容は `get_request_status` の `content_base64` で受け取ります（メモリにだけ保持）。`execute_command` の `redact`（正規表現の配列）を指定すると、出力の一致箇所を `[REDACTED]` にしてから保存・返却します（署名付き URL やトークンを伏せる用途）。
+
 > 承認待ちの期限は既定 24 時間です。エージェントが選べる上限は「MCP待受設定」の「承認待ち期限の上限（時間）」（既定 168 時間 = 7 日、headless は `mcp.maxApprovalHours`）で決めます。期限の近い要求は承認キューで赤く強調され、期限が近づくと画面に通知が出ます。
+
 結果の読み方（`execute_command` / `get_request_status` / `send_line` 共通）：
 
 | `outcome` | 意味 | `isError` |

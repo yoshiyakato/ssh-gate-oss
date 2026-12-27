@@ -269,11 +269,13 @@ func (a *App) resubmitRequestTool(caller mcpCaller, args resubmitArgs) (any, *rp
 	// Keep execute_command's redact patterns (u04): the copy must not show
 	// what the original would have masked.
 	req.Redact = append([]string(nil), orig.Redact...)
+	// And the agent's title and purpose (u07), so the approver recognises it.
+	req.Title, req.Purpose = orig.Title, orig.Purpose
 	setApprovalTTL(&req, ttl)
 	if err := a.recordCommandRequest(req); err != nil {
 		return toolError("storage", err.Error(), nil), nil
 	}
-	out := executeView(req)
+	out := a.withQueuePosition(executeView(req), req)
 	out["resubmitted_from"] = orig.ID
 	out["original_state"] = orig.Status
 	if capped {

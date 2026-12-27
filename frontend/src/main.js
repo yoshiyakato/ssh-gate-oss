@@ -84,6 +84,9 @@ import {
 } from './aisessions.js';
 import { claudeMcpAddCommand, connectURL, normalizeGraceMinutes, tokenKinds, tokenPrintCommands } from './mcpcommands.js';
 import { confirmSignalDialog, createSignalSender, renderSignalMenu, signalResultToast } from './signals.js';
+import {
+  browserPermission, isHeadless, pendingDocumentTitle, requestBrowserPermission, showApprovalNotification,
+} from './notify.js';
 
 document.body.className = 'layout-fixed sidebar-expand-lg bg-body-tertiary';
 
@@ -772,6 +775,7 @@ async function fetchData({ silent = false } = {}) {
   state.data.connections = next.connections ?? [];
   state.data.requests = next.requests ?? [];
   notifyExpiring(state.data.requests);
+  updatePendingTitle();
   state.data.agentPolicies = next.agentPolicies ?? [];
   state.data.agentTokens = next.agentTokens ?? [];
   // u03: active connection auto-approvals (approvals.js lists them).
@@ -843,6 +847,49 @@ function notifyExpiring(requests) {
 function pollData() {
   if (refreshesQueued > 0) return;
   refreshData({ silent: true, poll: true });
+}
+
+// Approval waits (u07): the pending count in the document title, an
+// immediate queue refresh, and in headless a browser notification.
+const notifiedRequests = new Set();
+const baseDocumentTitle = document.title || 'ssh-gete';
+
+function updatePendingTitle() {
+  const pending = (state.data.requests ?? []).filter((request) => request.status === 'pending').length;
+  document.title = pendingDocumentTitle(baseDocumentTitle, pending);
+}
+
+async function openRequestFromNotification(requestId) {
+  if (!(await navigate('commands'))) return;
+  state.selectedRequestId = requestId;
+  renderPage();
+}
+
+EventsOn('approval:pending', (payload) => {
+  showApprovalNotification(payload, { t, seen: notifiedRequests, onOpen: openRequestFromNotification });
+  refreshData({ silent: true });
+});
+
+function browserNotifyStatus() {
+  const permission = browserPermission();
+  if (permission === 'granted') return t('notify.browserGranted');
+  if (permission === 'denied') return t('notify.browserDenied');
+  if (permission === 'unsupported') return t('notify.browserUnsupported');
+  return '';
+}
+
+function renderNotifySettings(mcp) {
+  const browser = isHeadless() ? `
+              <div class="col-12 d-flex align-items-center gap-3 flex-wrap">
+                ${browserPermission() === 'default' ? `<button class="btn btn-outline-primary btn-sm" type="button" data-action="notify-browser-allow"><i class="bi bi-bell me-1"></i>${escapeHtml(t('notify.browserAllow'))}</button>` : ''}
+                <span class="small text-secondary" id="notify-browser-status">${escapeHtml(browserNotifyStatus())}</span>
+              </div>` : '';
+  return `
+              <div class="col-12"><h5 class="fw-bold mt-2 mb-0">${escapeHtml(t('notify.section'))}</h5></div>
+              ${checkCol(escapeHtml(t('notify.desktop')), 'notifyDesktop', mcp.notifyDesktop, 'col-12')}
+              ${browser}
+              ${inputCol(escapeHtml(t('notify.webhookURL')), 'notifyWebhookURL', mcp.notifyWebhookURL ?? '', 'url', 'col-12')}
+              <div class="col-12 form-text mt-0">${escapeHtml(t('notify.webhookHint'))}</div>`;
 }
 
 // AI sessions (phase7 §8.3): raw output for the read-only viewer and list
@@ -989,6 +1036,7 @@ function renderSettings() {
               ${checkCol(t('mcp.requireApprovalSudo'), 'requireApprovalSudo', mcp.requireApprovalSudo)}
               ${checkCol(t('mcp.requireApprovalProd'), 'requireApprovalProd', mcp.requireApprovalProd)}
               ${checkCol(t('mcp.requireApprovalWriteOp'), 'requireApprovalWriteOp', mcp.requireApprovalWriteOp)}
+              ${renderNotifySettings(mcp)}
               ${readonlyCol(t('mcp.configPath'), mcp.configPath, 'col-12')}
             </div>
             <p class="form-text mt-2 mb-0" id="mcp-grace-leak">${escapeHtml(t('mcpcmd.graceLeak'))}</p>
@@ -1210,6 +1258,8 @@ function collectMCPForm() {
     requireApprovalSudo: checked('requireApprovalSudo'),
     requireApprovalProd: checked('requireApprovalProd'),
     requireApprovalWriteOp: checked('requireApprovalWriteOp'),
+    notifyDesktop: checked('notifyDesktop'),
+    notifyWebhookURL: field(data, 'notifyWebhookURL'),
     configPath: state.settingsMcp?.configPath ?? '',
   };
 }
@@ -1313,6 +1363,16 @@ async function handleCommonClick(event) {
 
   if (action === 'copy-lan-url') {
     await copyText(state.settingsMcp?.lanURL ?? '');
+    return;
+  }
+
+  if (action === 'notify-browser-allow') {
+    await requestBrowserPermission();
+    const status = browserNotifyStatus();
+    const element = document.getElementById('notify-browser-status');
+    if (element) element.textContent = status;
+    if (browserPermission() !== 'default') actionElement.remove();
+    if (status) showToast(status);
     return;
   }
 

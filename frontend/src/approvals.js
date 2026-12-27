@@ -108,7 +108,7 @@ export const APPROVALS_I18N = {
     'appr.bypassResult.inactive': 'このエージェントの承認省略を許可しました（エージェント専用トークンを発行するまでは有効になりません）',
     'appr.bypassResult.failed': '承認省略を保存できませんでした',
     'appr.hidden.warning': 'このコマンドには、見えない文字・表示順を入れ替える文字・ASCII以外の記号が含まれています。画面の見た目と実際に実行される内容が違う可能性があります。該当する文字を <U+XXXX> で示しています',
-    'appr.hidden.fieldWarning': '要求元または理由に見えない文字などが含まれています（<U+XXXX> で表示）',
+    'appr.hidden.fieldWarning': '要求元・件名・用途・理由のいずれかに見えない文字などが含まれています（<U+XXXX> で表示）',
     'appr.hidden.preview': '実際の文字（見えない文字を表示）',
     'appr.riskReasons': 'リスクの理由',
     'appr.auto.label': '承認後の自動通過',
@@ -170,6 +170,9 @@ export const APPROVALS_I18N = {
     'appr.resubmittedFrom': '出し直し元: {id}',
     'appr.resubmittedAs': '出し直し: {id}',
     'appr.expiredHint': '承認されないまま期限が切れました。エージェントは resubmit_request で同じ内容を出し直せます',
+    'appr.title': '件名',
+    'appr.purpose': '用途',
+    'appr.purposeShort': '用途: ',
   },
   en: {
     'appr.target.title': 'Execution target',
@@ -221,7 +224,7 @@ export const APPROVALS_I18N = {
     'appr.bypassResult.inactive': 'Approval bypass was turned on for this agent (it does nothing until you issue an agent token)',
     'appr.bypassResult.failed': 'Approval bypass could not be saved',
     'appr.hidden.warning': 'This command contains invisible characters, characters that reorder the display, or symbols outside ASCII. What you see may not be what runs. Those characters are shown as <U+XXXX>',
-    'appr.hidden.fieldWarning': 'The agent name or the reason contains invisible or unusual characters (shown as <U+XXXX>)',
+    'appr.hidden.fieldWarning': 'The agent name, title, purpose or reason contains invisible or unusual characters (shown as <U+XXXX>)',
     'appr.hidden.preview': 'Actual characters (invisible ones shown)',
     'appr.riskReasons': 'Why this risk',
     'appr.auto.label': 'After approval',
@@ -283,6 +286,9 @@ export const APPROVALS_I18N = {
     'appr.resubmittedFrom': 'Resubmitted from {id}',
     'appr.resubmittedAs': 'Resubmitted as {id}',
     'appr.expiredHint': 'Nobody approved this before the deadline. The agent can queue the same request again with resubmit_request',
+    'appr.title': 'Title',
+    'appr.purpose': 'Purpose',
+    'appr.purposeShort': 'Purpose: ',
   },
 };
 
@@ -796,7 +802,11 @@ export function requestRow(request, selectedId, { unknown = false, t, now = Date
   },
   el('div', { class: 'd-flex align-items-start justify-content-between gap-2' },
     el('div', {},
-      el('div', { class: 'fw-bold', text: request.id }),
+      // The title (u07) is the headline when the agent gave one; the long
+      // REQ- id stays below it.
+      request.title
+        ? [el('div', { class: 'fw-bold request-title' }, markedText(request.title)), el('div', { class: 'small text-secondary', text: request.id })]
+        : el('div', { class: 'fw-bold', text: request.id }),
       el('small', {},
         unknown ? unknownBadge(t) : null,
         markedText(`${request.host || '-'} / ${request.requestedBy || t('cmd.unknownAgent')} / ${formatTimestamp(request.requestedAt)}`))),
@@ -828,8 +838,12 @@ export function historyTable(requests, selectedId, unknownIds, t) {
     el('br'),
     el('small', { class: 'text-secondary' }, markedText(request.requestedBy || t('cmd.unknownAgent')))),
   el('td', {}, statusBadge(request, t)),
-  el('td', {}, el('code', { dir: 'ltr', style: LTR_STYLE }, markedPreview(request.executedCommand || request.command))),
-  el('td', {}, markedText(request.reason || '-', { newline: true })),
+  el('td', {},
+    request.title ? el('div', { class: 'fw-bold small request-title' }, markedText(request.title)) : null,
+    el('code', { dir: 'ltr', style: LTR_STYLE }, markedPreview(request.executedCommand || request.command))),
+  el('td', {},
+    request.purpose ? el('div', { class: 'small request-purpose' }, t('appr.purposeShort'), markedText(request.purpose, { newline: true })) : null,
+    request.purpose && !request.reason ? null : markedText(request.reason || '-', { newline: true })),
   el('td', { class: 'text-end' },
     el('button', {
       class: 'btn btn-outline-danger btn-sm',
@@ -1061,7 +1075,8 @@ export function commandDetail(selected, ctx) {
       el('pre', { class: 'command-block' }, el('code', { dir: 'ltr', style: LTR_STYLE }, markedText(executed || selected.command || ''))),
       edited ? el('div', { class: 'small text-warning-emphasis mt-1' }, `${t('cmd.edited')}: `, el('code', { dir: 'ltr', style: LTR_STYLE }, markedText(selected.command ?? ''))) : null,
     ];
-  const hiddenFields = hasHiddenChars(selected.requestedBy) || hasHiddenChars(selected.reason, { newline: true });
+  const hiddenFields = hasHiddenChars(selected.requestedBy) || hasHiddenChars(selected.reason, { newline: true })
+    || hasHiddenChars(selected.title) || hasHiddenChars(selected.purpose, { newline: true });
   const warnings = [
     hiddenCommand ? el('div', { class: 'alert alert-danger py-2 approval-hidden-warning', role: 'alert', text: t('appr.hidden.warning') }) : null,
     hiddenFields ? el('div', { class: 'alert alert-warning py-2 approval-hidden-field-warning', role: 'alert', text: t('appr.hidden.fieldWarning') }) : null,
@@ -1069,6 +1084,7 @@ export function commandDetail(selected, ctx) {
 
   const body = el('div', { class: 'card-body' },
     warnings,
+    selected.title ? el('h4', { class: 'fw-bold mb-2 approval-title' }, markedText(selected.title)) : null,
     agentLine(selected, ctx),
     metaLine(selected, t),
     pending ? autoBadge(state, selected, t) : null,
@@ -1084,6 +1100,9 @@ export function commandDetail(selected, ctx) {
         el('h5', { class: 'fw-bold mb-0', text: t('cmd.plannedCommand') }),
         el('button', { class: 'btn btn-outline-secondary btn-sm', type: 'button', dataset: { action: 'copy-command' }, text: t('common.copy') })),
       commandBlock),
+    selected.purpose ? el('div', { class: 'mb-3 approval-purpose' },
+      el('h5', { class: 'fw-bold', text: t('appr.purpose') }),
+      el('div', { class: 'reason-box' }, markedText(selected.purpose, { newline: true }))) : null,
     el('div', { class: 'mb-3' },
       el('h5', { class: 'fw-bold', text: t('cmd.reason') }),
       el('div', { class: 'reason-box', dir: 'ltr', style: LTR_STYLE }, markedText(selected.reason || t('cmd.reasonEmpty'), { newline: true }))),

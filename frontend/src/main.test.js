@@ -81,7 +81,10 @@ vi.mock('../wailsjs/go/main/App', () => {
     GenerateMCPToken: ok(),
     RejectCommand: ok(),
     RevokeAgentApprovalBypass: ok(),
-    SaveMCPSettings: ok(),
+    SaveMCPSettings: async (settings) => {
+      backend.saved = settings;
+      return { ok: true, message: '' };
+    },
   };
 });
 
@@ -444,5 +447,41 @@ describe('main.js integration', () => {
     expect(toast).toContain('The operation failed');
     await click('[data-action="edit-cancel"]');
     await click('[data-lang="ja"]');
+  });
+
+  // u07: the notification settings are on the MCP form and saved with it;
+  // approval:pending refreshes the queue at once and the title counts it.
+  it('saves the approval notification settings with the MCP form', async () => {
+    backend.data = { ...backend.data, mcp: { status: '停止中', port: 8787, notifyDesktop: true, notifyWebhookURL: '' }, sessionsSeq: 70 };
+    await click('[data-nav="settings"]');
+    await click('[data-action="refresh-mcp"]');
+    const desktop = document.querySelector('#mcp-form [name="notifyDesktop"]');
+    expect(desktop.checked).toBe(true);
+    // The GUI build (no headless shim) has no browser-permission button.
+    expect(document.querySelector('[data-action="notify-browser-allow"]')).toBeNull();
+    desktop.checked = false;
+    desktop.dispatchEvent(new Event('change', { bubbles: true }));
+    await typeInto('#mcp-form [name="notifyWebhookURL"]', 'https://example.webhook.office.com/x');
+    backend.saved = null;
+    document.querySelector('#mcp-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await flush();
+    expect(backend.saved.notifyDesktop).toBe(false);
+    expect(backend.saved.notifyWebhookURL).toBe('https://example.webhook.office.com/x');
+  });
+
+  it('refreshes on approval:pending and counts the waits in the title', async () => {
+    const pending = (id) => ({
+      id, connectionId: 'c1', host: 'web-01', user: 'u', command: 'id', executedCommand: '', reason: '', requestedBy: 'agent',
+      requestedAt: '2026-10-27T10:00:00Z', risk: 'Low', status: 'pending', title: `件名 ${id}`,
+    });
+    backend.data = { ...backend.data, requests: [pending('REQ-N1'), pending('REQ-N2')], sessionsSeq: 80 };
+    const before = getInitialDataCalls();
+    handlers['approval:pending']({ requestId: 'REQ-N2', title: '件名 REQ-N2', browserNotify: false });
+    await flush();
+    expect(getInitialDataCalls()).toBe(before + 1);
+    expect(document.title).toBe('(2) ssh-gete');
+    backend.data = { ...backend.data, requests: [], sessionsSeq: 81 };
+    await poll();
+    expect(document.title).toBe('ssh-gete');
   });
 });

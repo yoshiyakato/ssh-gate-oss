@@ -41,13 +41,13 @@ func TestFileTransferRefusesConnAutoApproval(t *testing.T) {
 	}
 }
 
-// TestExecuteCommandKeepsRedactAndApprovalTTL: execute_command takes both
-// redact (u04) and approval_ttl (u05) on one queued request, and
-// resubmit_request copies the redact patterns to the new request.
+// TestExecuteCommandKeepsRedactAndApprovalTTL: execute_command takes redact
+// (u04), approval_ttl (u05) and title/purpose (u07) on one queued request,
+// and resubmit_request copies the redact patterns and labels to the copy.
 func TestExecuteCommandKeepsRedactAndApprovalTTL(t *testing.T) {
 	app := newTestApp(t)
 	out, isErr := callTool(t, app, "execute_command",
-		`{"host":"ローカル確認用","command":"uptime","agent_name":"a","approval_ttl":"1h","redact":["token=(\\S+)"]}`)
+		`{"host":"ローカル確認用","command":"uptime","agent_name":"a","approval_ttl":"1h","redact":["token=(\\S+)"],"title":"件名","purpose":"用途"}`)
 	if isErr || out["state"] != statePending {
 		t.Fatalf("execute: %v", out)
 	}
@@ -67,6 +67,12 @@ func TestExecuteCommandKeepsRedactAndApprovalTTL(t *testing.T) {
 	copyReq, _ := app.findRequest(res["request_id"].(string))
 	if len(copyReq.Redact) != 1 || copyReq.Redact[0] != `token=(\S+)` {
 		t.Fatalf("resubmitted copy lost redact: %+v", copyReq.Redact)
+	}
+	if copyReq.Title != "件名" || copyReq.Purpose != "用途" {
+		t.Fatalf("resubmitted copy lost title/purpose (u07): %+v", copyReq)
+	}
+	if res["queue_position"] == nil || res["queue_length"] == nil {
+		t.Fatalf("resubmit answer has no queue position (u07): %v", res)
 	}
 }
 

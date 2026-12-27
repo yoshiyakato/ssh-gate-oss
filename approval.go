@@ -88,6 +88,9 @@ func (a *App) recordCommandRequest(req CommandRequest) error {
 	a.requests = append([]CommandRequest{req}, a.requests...)
 	a.notifyRequestsChangedLocked()
 	a.mu.Unlock()
+	if req.Status == statePending {
+		a.announcePendingRequest(req)
+	}
 	return nil
 }
 
@@ -749,15 +752,17 @@ func (a *App) queueCommand(conn Connection, command string, reason string, reque
 // timeout is attached before the request is published, so no approval can
 // see the request without it.
 func (a *App) queueCommandWithTimeout(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int) (CommandRequest, error) {
-	return a.queueCommandWithOptions(conn, command, reason, requestedBy, risk, clientRequestID, timeoutSeconds, nil, 0)
+	return a.queueCommandWithOptions(conn, command, reason, requestLabels{}, requestedBy, risk, clientRequestID, timeoutSeconds, nil, 0)
 }
 
-// queueCommandWithOptions is queueCommandWithTimeout with execute_command's
-// redact patterns (u04) and an approval deadline of ttl from now (u05; ttl
-// <= 0 keeps pendingRequestTTL). Both are stored with the request and set
-// before it is published, so an approval after a restart still applies them.
-func (a *App) queueCommandWithOptions(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int, redact []string, ttl time.Duration) (CommandRequest, error) {
+// queueCommandWithOptions is queueCommandWithTimeout with the agent's title
+// and purpose (u07), execute_command's redact patterns (u04) and an approval
+// deadline of ttl from now (u05; ttl <= 0 keeps pendingRequestTTL). All are
+// stored with the request and set before it is published and announced, so
+// an approval after a restart still applies them.
+func (a *App) queueCommandWithOptions(conn Connection, command string, reason string, labels requestLabels, requestedBy string, risk string, clientRequestID string, timeoutSeconds int, redact []string, ttl time.Duration) (CommandRequest, error) {
 	req := newCommandRequest(conn, command, reason, requestedBy, risk, statePending)
+	req.Title, req.Purpose = labels.Title, labels.Purpose
 	req.ClientRequestID = clientRequestID
 	req.Redact = redact
 	setRequestTimeout(&req, timeoutSeconds)

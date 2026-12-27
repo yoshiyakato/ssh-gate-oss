@@ -157,6 +157,11 @@ type App struct {
 	terminalState
 	emit              func(name string, payload any) // test hook; nil means Wails runtime
 	onSessionsChanged func()                         // set by NewApp
+	// desktopNotify is a test hook for the OS notification of a new approval
+	// wait (u07); nil means the Wails runtime (notify_wails.go).
+	desktopNotify func(pendingNotice)
+	// webhookInflight counts approval webhook POSTs in flight (notify.go).
+	webhookInflight atomic.Int32
 }
 
 type Connection struct {
@@ -267,6 +272,11 @@ type CommandRequest struct {
 	// ResubmittedFrom is the request this one was resubmitted from
 	// (resubmit_request, u05); empty for an ordinary request.
 	ResubmittedFrom string `json:"resubmittedFrom,omitempty"`
+	// Title (件名) and Purpose (用途) are the agent's optional labels for the
+	// approver: shown in the queue, the approval screen, the history and the
+	// notifications (u07). Empty for older rows.
+	Title   string `json:"title,omitempty"`
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // AgentPolicy is an approval-bypass grant. It only takes effect for requests
@@ -350,16 +360,22 @@ type MCPSettings struct {
 	MaxTransferKB int `json:"maxTransferKB"`
 	// MaxApprovalHours caps the approval_ttl an agent may ask for (u05;
 	// 1-720, default 168 = 7 days).
-	MaxApprovalHours       int    `json:"maxApprovalHours"`
-	StrictHostKey          bool   `json:"strictHostKey"`
-	AutoExecuteLowRisk     bool   `json:"autoExecuteLowRisk"`
-	RequireApprovalSudo    bool   `json:"requireApprovalSudo"`
-	RequireApprovalProd    bool   `json:"requireApprovalProd"`
-	RequireApprovalWriteOp bool   `json:"requireApprovalWriteOp"`
-	ConfigPath             string `json:"configPath"`
-	Status                 string `json:"status"`
-	LastError              string `json:"lastError"`
-	ConnectedAgents        int    `json:"connectedAgents"`
+	MaxApprovalHours       int  `json:"maxApprovalHours"`
+	StrictHostKey          bool `json:"strictHostKey"`
+	AutoExecuteLowRisk     bool `json:"autoExecuteLowRisk"`
+	RequireApprovalSudo    bool `json:"requireApprovalSudo"`
+	RequireApprovalProd    bool `json:"requireApprovalProd"`
+	RequireApprovalWriteOp bool `json:"requireApprovalWriteOp"`
+	// NotifyDesktop announces a new approval wait with an OS notification
+	// (GUI) or a browser notification (headless Web admin) (u07).
+	NotifyDesktop bool `json:"notifyDesktop"`
+	// NotifyWebhookURL, when set, receives a Teams-compatible MessageCard
+	// POST for every new approval wait (u07).
+	NotifyWebhookURL string `json:"notifyWebhookURL"`
+	ConfigPath       string `json:"configPath"`
+	Status           string `json:"status"`
+	LastError        string `json:"lastError"`
+	ConnectedAgents  int    `json:"connectedAgents"`
 	// Derived, never persisted: where agents should connect.
 	LocalURL      string `json:"localURL"`
 	LANAddress    string `json:"lanAddress"`
@@ -1591,6 +1607,10 @@ func (a *App) SaveMCPSettings(settings MCPSettings) ActionResult {
 		a.mu.Unlock()
 		return ActionResult{OK: false, Code: "invalid_listen", Message: err.Error()}
 	}
+	if err := validateWebhookURL(settings.NotifyWebhookURL); err != nil {
+		a.mu.Unlock()
+		return ActionResult{OK: false, Code: "invalid_webhook", Message: err.Error()}
+	}
 	// The Web admin's listener is fixed for this run; an overlapping MCP
 	// listener would break one of them now and stop the next headless start.
 	if webOverlap != nil && settings.Enabled {
@@ -2458,6 +2478,7 @@ func defaultMCPSettings(path string) MCPSettings {
 		RequireApprovalSudo:    true,
 		RequireApprovalProd:    true,
 		RequireApprovalWriteOp: true,
+		NotifyDesktop:          true,
 		ConfigPath:             path,
 		Status:                 "停止中",
 		TokenGraceMinutes:      defaultTokenGraceMinutes,
@@ -2527,6 +2548,7 @@ func sanitizeMCPSettings(settings MCPSettings, token string, status string, last
 	}
 	settings.AllowedOrigins = origins
 	settings.TokenGraceMinutes = normalizeTokenGraceMinutes(settings.TokenGraceMinutes)
+	settings.NotifyWebhookURL = strings.TrimSpace(settings.NotifyWebhookURL)
 	settings.TokenConfigured = token != ""
 	settings.TokenPreview = maskToken(token)
 	settings.TokenInput = ""
