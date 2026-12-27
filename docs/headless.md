@@ -327,8 +327,9 @@ journalctl -u ssh-gete -n 50   # SSH_GETE_* の警告が出たら EnvironmentFil
 ```sh
 sudo systemctl disable --now ssh-gete
 sudo useradd --system --home-dir /var/lib/ssh-gate --shell /usr/sbin/nologin ssh-gate
-sudo cp -a /var/lib/ssh-gete /var/lib/ssh-gate && sudo chown -R ssh-gate:ssh-gate /var/lib/ssh-gate && sudo chmod 0700 /var/lib/ssh-gate
-sudo cp -a /etc/ssh-gete /etc/ssh-gate && sudo chgrp -R ssh-gate /etc/ssh-gate
+# 移す先が既にあっても入れ子にならないよう、先に作ってから中身（/.）をコピーする
+sudo install -d -m 0700 -o ssh-gate -g ssh-gate /var/lib/ssh-gate && sudo cp -a /var/lib/ssh-gete/. /var/lib/ssh-gate/ && sudo chown -R ssh-gate:ssh-gate /var/lib/ssh-gate
+sudo install -d -m 0750 -o root -g ssh-gate /etc/ssh-gate && sudo cp -a /etc/ssh-gete/. /etc/ssh-gate/ && sudo chgrp -R ssh-gate /etc/ssh-gate
 # 鍵（/etc/ssh-gete/keys/ の 0600 など）は所有者が ssh-gete のままでは新しいユーザーが読めない。
 # 所有者が ssh-gete のものだけ ssh-gate に直す（root:root 0600 の env・secrets はそのまま）
 sudo find /etc/ssh-gate -user ssh-gete -exec chown ssh-gate {} +

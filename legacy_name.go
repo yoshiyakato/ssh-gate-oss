@@ -161,14 +161,17 @@ func legacyPathHint(p string) string {
 
 // dataDirDatabasePath is the database in dir for the one-shot headless
 // commands (--print-mcp-token, --issue-agent-token, --set-admin-password,
-// --check-config), which do not run the migration: ssh-gate.sqlite, or the
-// v1.04 ssh-gete.sqlite while only that one exists.
+// --check-config). runHeadlessWith copies a v1.04 database first
+// (migrateLegacyDataDir) except for --check-config, or when a v1.04 process
+// holds it; then this returns ssh-gate.sqlite when it exists, otherwise a
+// v1.04 ssh-gete.sqlite not yet migrated (no MIGRATED marker): in dir, or
+// in the v1.04 per-user directory when dir is the per-user default.
 func dataDirDatabasePath(dir string) string {
 	current := filepath.Join(dir, dbFileName)
 	if fileExists(current) {
 		return current
 	}
-	if legacy := filepath.Join(dir, legacyDBFileName); fileExists(legacy) {
+	if legacy := filepath.Join(dir, legacyDBFileName); fileExists(legacy) && !fileExists(filepath.Join(dir, legacyMigratedMarker)) {
 		return legacy
 	}
 	// The per-user default not migrated yet: the v1.04 per-user directory.
@@ -229,7 +232,7 @@ func hasDatabase(dir string) bool {
 }
 
 // errLegacyInUse: a v1.04 (ssh-gete) instance still holds the old data.
-var errLegacyInUse = errors.New("旧名（v1.04 以前）の ssh-gete が同じデータを使用中のため、データを引き継げません。ssh-gete を終了してから起動し直してください / A v1.04 (ssh-gete) instance is using the data to migrate; quit it and start again")
+var errLegacyInUse = errors.New("旧版（v1.04 以前の ssh-gete）が同じデータを使用中です。旧版を終了してから起動してください / An older version (ssh-gete, v1.04 or earlier) is using the same data; quit it and start again")
 
 // legacyStoreSources lists the directories whose ssh-gate.sqlite may be
 // copied to dbPath: the same directory first, then, when dbPath's directory

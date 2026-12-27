@@ -347,3 +347,21 @@ func TestApplyLegacyEnvWarnsWhenShadowed(t *testing.T) {
 		t.Fatalf("warned about equal values: %q", out)
 	}
 }
+
+// A same-directory ssh-gete.sqlite that was already migrated (MIGRATED
+// marker, new database removed) is not handed to the one-shot commands.
+func TestDataDirDatabasePathSameDirMarker(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, legacyDBFileName), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := dataDirDatabasePath(dir); got != filepath.Join(dir, legacyDBFileName) {
+		t.Fatalf("not migrated: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, legacyMigratedMarker), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := dataDirDatabasePath(dir); got != filepath.Join(dir, dbFileName) {
+		t.Fatalf("after marker: %q", got)
+	}
+}
