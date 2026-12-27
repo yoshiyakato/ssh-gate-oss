@@ -261,3 +261,38 @@ func TestClientRequestIDDifferentContentConflicts(t *testing.T) {
 		t.Fatalf("requests=%d, want 1", n)
 	}
 }
+
+// TestRequestsByIDPrefixFiltersBeforeLimit: rows the caller may not read do
+// not take a slot of the limit, so readable matches behind them are still
+// returned (u09 review: LIMIT used to apply before the readability filter).
+func TestRequestsByIDPrefixFiltersBeforeLimit(t *testing.T) {
+	app := newTestApp(t)
+	srv := newSSHTestServer(t)
+	conn := addTrustedConnection(t, app, srv.Connection("lab"))
+	const n = maxCandidates + 3
+	hidden := map[string]bool{}
+	for i := 0; i < n; i++ {
+		id := "REQ-1766800000009-1-dddddd" + strings.Repeat("0", 4) + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		recordFixedID(t, app, conn, id, "a")
+		if i < n-2 {
+			hidden[id] = true
+		}
+	}
+	keep := func(req CommandRequest) bool { return !hidden[req.ID] }
+	got := app.requestsByIDPrefix("REQ-1766800000009-1-", "", maxCandidates+1, keep)
+	if len(got) != 2 {
+		t.Fatalf("want the 2 readable matches, got %d: %v", len(got), got)
+	}
+	for _, req := range got {
+		if hidden[req.ID] {
+			t.Fatalf("hidden row returned: %s", req.ID)
+		}
+	}
+	// Also when only SQLite holds them.
+	app.mu.Lock()
+	app.requests = nil
+	app.mu.Unlock()
+	if got := app.requestsByIDPrefix("REQ-1766800000009-1-", "", maxCandidates+1, keep); len(got) != 2 {
+		t.Fatalf("store only: want 2, got %d", len(got))
+	}
+}

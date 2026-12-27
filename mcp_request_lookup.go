@@ -39,13 +39,9 @@ func (a *App) resolveRequestID(caller mcpCaller, id string) (string, map[string]
 	if !strings.HasPrefix(id, "REQ-") || len(id) < minRequestIDPrefixLen {
 		return id, nil
 	}
-	matches := a.requestsByIDPrefix(id, caller.Agent, maxCandidates+1)
-	readable := matches[:0]
-	for _, req := range matches {
-		if a.mayReadRequest(caller, req) {
-			readable = append(readable, req)
-		}
-	}
+	readable := a.requestsByIDPrefix(id, caller.Agent, maxCandidates+1, func(req CommandRequest) bool {
+		return a.mayReadRequest(caller, req)
+	})
 	switch len(readable) {
 	case 0:
 		return id, nil
@@ -64,27 +60,45 @@ func (a *App) resolveRequestID(caller mcpCaller, id string) (string, map[string]
 	}
 }
 
+// prefixScanLimit bounds how many SQLite rows one prefix lookup reads
+// before the keep filter. A prefix pins the creation millisecond, so real
+// matches are few; the margin keeps unreadable rows (other agents' AI
+// session lines) from crowding readable ones out of the limit.
+const prefixScanLimit = 200
+
 // requestsByIDPrefix returns up to limit requests (without output) whose ID
-// starts with prefix, newest first, from memory and SQLite. owner != ""
-// keeps only that agent's requests.
-func (a *App) requestsByIDPrefix(prefix string, owner string, limit int) []CommandRequest {
+// starts with prefix and that keep accepts, newest first, from memory and
+// SQLite. owner != "" keeps only that agent's requests. keep is applied
+// before the limit, so filtered-out rows never take a slot.
+func (a *App) requestsByIDPrefix(prefix string, owner string, limit int, keep func(CommandRequest) bool) []CommandRequest {
 	seen := map[string]bool{}
 	var out []CommandRequest
 	add := func(req CommandRequest) {
 		if seen[req.ID] || !strings.HasPrefix(req.ID, prefix) || (owner != "" && req.RequestedBy != owner) {
 			return
 		}
+		if keep != nil && !keep(req) {
+			return
+		}
 		seen[req.ID] = true
 		req.Stdout, req.Stderr = "", ""
 		out = append(out, req)
 	}
+	// Copy the in-memory matches first: keep may read SQLite and must not
+	// run while a.mu is held.
+	var inMemory []CommandRequest
 	a.mu.RLock()
 	for _, req := range a.requests {
-		add(req)
+		if strings.HasPrefix(req.ID, prefix) {
+			inMemory = append(inMemory, req)
+		}
 	}
 	a.mu.RUnlock()
+	for _, req := range inMemory {
+		add(req)
+	}
 	if a.store != nil {
-		if rows, err := a.store.loadRequestsByIDPrefix(prefix, owner, limit); err == nil {
+		if rows, err := a.store.loadRequestsByIDPrefix(prefix, owner, max(limit, prefixScanLimit)); err == nil {
 			for _, req := range rows {
 				add(req)
 			}
