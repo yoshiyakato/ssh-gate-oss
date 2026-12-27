@@ -63,6 +63,33 @@ func TestRequestStatusWaitAboveMaxIsClamped(t *testing.T) {
 	}
 }
 
+// TestRequestStatusWaitIsReallyCapped: with nothing changing, the
+// long-poll returns after the cap, not after the requested wait_seconds.
+// The cap is shortened to 1 s so the test stays fast.
+func TestRequestStatusWaitIsReallyCapped(t *testing.T) {
+	saved := mcpStatusMaxWait
+	mcpStatusMaxWait = 1
+	t.Cleanup(func() { mcpStatusMaxWait = saved })
+	app := newTestApp(t)
+	srv := newSSHTestServer(t)
+	conn := addTrustedConnection(t, app, srv.Connection("lab"))
+	req := queueOn(t, app, conn, "echo capped", "agent")
+	start := time.Now()
+	out := statusCall(t, app, `{"request_ids":["`+req.ID+`"],"wait_seconds":600}`)
+	elapsed := time.Since(start)
+	if elapsed < 900*time.Millisecond || elapsed > 10*time.Second {
+		t.Fatalf("long-poll took %s, want about the 1 s cap", elapsed)
+	}
+	wait := out["wait"].(map[string]any)
+	if wait["applied_seconds"] != float64(1) || wait["clamped"] != true {
+		t.Fatalf("wait info: %v", wait)
+	}
+	entry := out["requests"].([]any)[0].(map[string]any)
+	if entry["state"] != statePending || entry["finished"] != false || out["all_finished"] != false {
+		t.Fatalf("pending must stay finished:false: %v", out)
+	}
+}
+
 // TestRequestStatusWait60NoLongerRejected: the old maximum 60 is rounded,
 // not refused (it used to be accepted; now it must not raise an error).
 func TestRequestStatusWait60NoLongerRejected(t *testing.T) {

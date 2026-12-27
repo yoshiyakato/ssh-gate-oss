@@ -43,8 +43,9 @@ var finalRequestStates = []string{
 
 // mcpStatusMaxWait caps get_request_status's long-poll (u02). Many MCP
 // clients cut a tool call off at about 60 s, so a 60 s wait raced their
-// timeout; longer requests are rounded down, not refused.
-const mcpStatusMaxWait = 45
+// timeout; longer requests are rounded down, not refused. It is a var only
+// so a test can shorten it to prove the real wait is capped.
+var mcpStatusMaxWait = 45
 
 var errorKinds = []string{"connect", "auth", "credential_unavailable", "hostkey", "hostkey_unknown", "timeout", "exit_nonzero", "canceled"}
 
