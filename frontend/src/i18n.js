@@ -62,7 +62,7 @@ export const BASE_I18N = {
     'mcp.lanUnreachable': '到達不可：待受が {addr} のため。LANから使うには待受を 0.0.0.0 にし、Bearerを有効にしてください',
     'mcp.lanNone': 'LANのIPを検出できません',
     'mcp.baseURLHint': 'Base URL（リバースプロキシ経由のときだけ指定）',
-    'mcp.usage.getStatus': '承認・実行の完了を待って結果を取得',
+    'mcp.usage.getStatus': '承認・実行の完了を待って結果を取得（wait_seconds は 30〜45 秒を推奨・finished が true で完了）',
 
     'cmd.queueTitle': '承認キュー',
     'cmd.queueWaiting': '件待機',
@@ -212,7 +212,7 @@ export const BASE_I18N = {
     'mcp.lanUnreachable': 'Unreachable: listening on {addr}. To use it from the LAN, listen on 0.0.0.0 with Bearer enabled',
     'mcp.lanNone': 'No LAN address detected',
     'mcp.baseURLHint': 'Base URL (only behind a reverse proxy)',
-    'mcp.usage.getStatus': 'Wait for approval/execution and get the result',
+    'mcp.usage.getStatus': 'Wait for approval/execution and get the result (wait_seconds 30-45 recommended; done when finished is true)',
 
     'cmd.queueTitle': 'Approval Queue',
     'cmd.queueWaiting': 'waiting',
