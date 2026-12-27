@@ -127,7 +127,7 @@ ssh-gate --print-mcp-token --data-dir /var/lib/ssh-gate          # 共有 Bearer
 ssh-gate --issue-agent-token builder --data-dir /var/lib/ssh-gate # エージェント用（作り直し）
 ```
 
-systemd では `sudo -u ssh-gate ssh-gate --print-mcp-token --data-dir /var/lib/ssh-gate`、Docker では `docker run --rm -v ssh-gate-data:/data ssh-gate:headless --print-mcp-token` のように、動作中のプロセスと同じデータディレクトリを指定します。MCP の 401 には理由（`error.data.reason`）と待受ポートが入ります。
+systemd では `sudo -u ssh-gate ssh-gate --print-mcp-token --data-dir /var/lib/ssh-gate`、Docker では `docker run --rm -v ssh-gete-data:/data ssh-gate:headless --print-mcp-token` のように、動作中のプロセスと同じデータディレクトリを指定します。MCP の 401 には理由（`error.data.reason`）と待受ポートが入ります。
 
 ## 4. LAN から使う（TLS 必須）
 
@@ -243,20 +243,21 @@ tar -xzf ssh-gate-linux-x64-headless-v1.05.tar.gz   -C dist/linux-amd64 ssh-gate
 tar -xzf ssh-gate-linux-arm64-headless-v1.05.tar.gz -C dist/linux-arm64 ssh-gate
 docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/Dockerfile -t ssh-gate:headless --load .
 
-docker volume create ssh-gate-data
-docker run --rm -v ssh-gate-data:/data ssh-gate:headless --print-admin-token
+# ボリューム名 ssh-gete-data は v1.04 からの旧名のまま（v1.04 のデータをそのまま使えるように据え置き。新しく作るなら名前は自由）
+docker volume create ssh-gete-data
+docker run --rm -v ssh-gete-data:/data ssh-gate:headless --print-admin-token
 
 # 設定ファイルなしで試す（接続先は Web 画面で登録する）
 docker run -d --name ssh-gate \
   -p 127.0.0.1:8788:8788 -p 127.0.0.1:8787:8787 \
-  -v ssh-gate-data:/data \
+  -v ssh-gete-data:/data \
   -e SSH_GATE_TOKEN \
   ssh-gate:headless
 
 # 設定ファイルを使う（CMD を書き直すときは --listen と --tls-self-signed も書く）
 docker run -d --name ssh-gate \
   -p 127.0.0.1:8788:8788 -p 127.0.0.1:8787:8787 \
-  -v ssh-gate-data:/data -v "$PWD/config.yaml:/config/config.yaml:ro" \
+  -v ssh-gete-data:/data -v "$PWD/config.yaml:/config/config.yaml:ro" \
   -e SSH_GATE_TOKEN -e LEGACY_DB_PASSWORD \
   ssh-gate:headless --config /config/config.yaml --listen 0.0.0.0:8788 --tls-self-signed
 ```
@@ -302,11 +303,13 @@ MCP の結果の読み方（`outcome` / `exit_code` / `isError`）は GUI 版と
 
 ## 12. v1.04（旧名 ssh-gete）から上げるとき
 
-v1.05 で内部の名前を `ssh-gete` から `ssh-gate` にそろえました（実行ファイル・データベース `ssh-gate.sqlite`・環境変数 `SSH_GATE_*`・systemd の unit・Docker の例）。**データは消さず、旧名のものも読みます。**
+v1.05 で内部の名前を `ssh-gete` から `ssh-gate` にそろえました（実行ファイル・データベース `ssh-gate.sqlite`・環境変数 `SSH_GATE_*`・systemd の unit）。**データは消さず、旧名のものも読みます。** 上げる前に v1.04 を止めてください。
 
-- **データベース**: データディレクトリに `ssh-gate.sqlite` が無く `ssh-gete.sqlite` があれば、起動時に同じディレクトリへ `ssh-gate.sqlite` としてコピーします（`-wal` / `-shm` / `.bak-vN` も。元のファイルは残し、`MIGRATED-TO-ssh-gate.txt` を置きます）。旧版がそのディレクトリを使用中なら引き継がずに止まります。
-- **データディレクトリ**: `--data-dir` と `SSH_GATE_CONFIG_DIR` は指定どおりに使います（そこに DB が無く、名前を `ssh-gete` にした隣のディレクトリに DB があればログに案内を出します）。設定ファイルの `dataDir` が `…/ssh-gate` で DB が無く、`…/ssh-gete` に DB があれば、そちらをそのまま使います（移動しません）。指定が無いとき（ユーザーごとの既定の場所）は GUI 版と同じく旧ディレクトリの中身をコピーします。
-- **環境変数**: `SSH_GATE_X` が無ければ `SSH_GETE_X` を読みます（警告を 1 行出します）。`mcp.tokenEnv: SSH_GETE_TOKEN` のままでも `SSH_GATE_TOKEN` があれば動きます。
+- **データベース**: データディレクトリに `ssh-gate.sqlite` が無く `ssh-gete.sqlite` があれば、起動時に同じディレクトリへ `ssh-gate.sqlite` としてコピーします（`-wal` / `-shm` も。元のファイルは残し、`MIGRATED-TO-ssh-gate.txt` を置きます）。移行前のバックアップ（`ssh-gete.sqlite.bak-vN`）と `connections.json.migrated` は平文のパスワードを含むことがあるのでコピーせず、旧名のまま Web 画面の「平文バックアップの削除」に出します。
+- **旧版との同時起動**: 旧版がそのディレクトリを使用中なら、引き継がずに終了コード 3 で止まります。v1.05 が動いている間は、同じデータディレクトリ（と、既定の場所なら旧名のユーザーディレクトリ）の旧名のロックも持つので、v1.04 を起動すると v1.04 が「別の ssh-gete が動作中」で止まります。
+- **データディレクトリ**: 指定が無いとき（ユーザーごとの既定の場所 `~/.config/ssh-gate` など）は、GUI 版と同じく旧名のディレクトリ（`~/.config/ssh-gete` など）の中身を起動時にコピーします。`--data-dir` と `SSH_GATE_CONFIG_DIR` は指定どおりに使います（そこに DB が無く、名前を `ssh-gete` にした隣のディレクトリに DB があればログに案内を出します）。設定ファイルの `dataDir` が `…/ssh-gate` で DB が無く、`…/ssh-gete` に DB があれば、そちらをそのまま使います（移動しません）。
+- **単発コマンド**（`--print-mcp-token` など）: まだ v1.05 を一度も起動していなくても、旧名のデータベースを読みます。
+- **環境変数**: `SSH_GATE_X` が無ければ `SSH_GETE_X` を読みます（警告を 1 行出します）。**両方あって値が違うときは `SSH_GATE_X` を使い、`SSH_GETE_X` は使いません**（名前だけを警告に出します）。`mcp.tokenEnv: SSH_GETE_TOKEN` のままでも `SSH_GATE_TOKEN` があれば動きます。
 - **`--config`**: 指定したファイルが無く、`ssh-gete` に読み替えた場所にあれば、その場所を案内して止まります（読み替えては使いません）。
 
 ### systemd
@@ -326,7 +329,10 @@ sudo systemctl disable --now ssh-gete
 sudo useradd --system --home-dir /var/lib/ssh-gate --shell /usr/sbin/nologin ssh-gate
 sudo cp -a /var/lib/ssh-gete /var/lib/ssh-gate && sudo chown -R ssh-gate:ssh-gate /var/lib/ssh-gate && sudo chmod 0700 /var/lib/ssh-gate
 sudo cp -a /etc/ssh-gete /etc/ssh-gate && sudo chgrp -R ssh-gate /etc/ssh-gate
-sudoedit /etc/ssh-gate/config.yaml   # dataDir・keyPath などの /etc/ssh-gete・/var/lib/ssh-gete を書き換える
+# 鍵（/etc/ssh-gete/keys/ の 0600 など）は所有者が ssh-gete のままでは新しいユーザーが読めない。
+# 所有者が ssh-gete のものだけ ssh-gate に直す（root:root 0600 の env・secrets はそのまま）
+sudo find /etc/ssh-gate -user ssh-gete -exec chown ssh-gate {} +
+sudoedit /etc/ssh-gate/config.yaml   # dataDir・keyPath・passwordFile などの /etc/ssh-gete・/var/lib/ssh-gete を書き換える
 sudoedit /etc/ssh-gate/env           # 使っていれば SSH_GETE_TOKEN を SSH_GATE_TOKEN に
 sudo install -m 0755 ssh-gate /usr/local/bin/ssh-gate
 sudo -u ssh-gate ssh-gate --headless --config /etc/ssh-gate/config.yaml --data-dir /var/lib/ssh-gate --check-config
@@ -334,18 +340,14 @@ sudo install -m 0644 ssh-gate.service /etc/systemd/system/ssh-gate.service
 sudo systemctl daemon-reload && sudo systemctl enable --now ssh-gate
 ```
 
-新しい unit は `ProtectSystem=strict` で `/var/lib/ssh-gate` にしか書けないため、新しい unit のまま `/var/lib/ssh-gete` を使うことはできません（上のどちらかにしてください）。
+- `keyPath` や `passwordFile` で `/etc/ssh-gete` の外を指しているファイルも、所有者が `ssh-gete` なら `ssh-gate` に直してください（`--check-config` は鍵を読まないので、ここでは気づけません）。
+- 旧 unit で変えていた所（`EnvironmentFile`・`LoadCredential`・`SupplementaryGroups` / `DeviceAllow` のコメント外しなど）は、新しい unit にも同じように書いてください（パスの `ssh-gete` は `ssh-gate` に）。
+- 新しい unit は `ProtectSystem=strict` で `/var/lib/ssh-gate` にしか書けないため、新しい unit のまま `/var/lib/ssh-gete` を使うことはできません（上のどちらかにしてください）。
 
 ### Docker
 
-データは名前付きボリュームの `/data` にあり、`/data/ssh-gete.sqlite` は起動時に `/data/ssh-gate.sqlite` としてコピーされます。**例の compose のボリューム名は `ssh-gete-data` から `ssh-gate-data` に変わったので、そのまま差し替えると空の新しいボリュームになります。** 前のボリュームを使い続けてください。
+データは名前付きボリュームの `/data` にあり、`/data/ssh-gete.sqlite` は起動時に `/data/ssh-gate.sqlite` としてコピーされます。例の compose のサービス名 `ssh-gete` とボリューム名 `ssh-gete-data`、8 章の `docker run` のボリューム名 `ssh-gete-data` は、v1.04 のデータをそのまま使えるように**旧名のまま据え置いています**。
 
-```yaml
-volumes:
-  ssh-gate-data:
-    external: true
-    name: docker_ssh-gete-data   # 前のボリュームの名前。docker volume ls で確かめる（compose が作ったものは <プロジェクト名>_ssh-gete-data）
-```
-
-`SSH_GETE_TOKEN` などの環境変数も読みますが、`SSH_GATE_*` に書き換えてください。
-
+- **compose**: 新しいイメージを作ってから（8 章の `docker buildx build … -t ssh-gate:headless`）、`.env` の `SSH_GETE_TOKEN` を `SSH_GATE_TOKEN` に書き換えて、いつもの `docker compose -f deploy/docker/compose.example.yaml up -d` を打ちます（書き換えないと compose が「set SSH_GATE_TOKEN」で止まります）。サービス名を自分で `ssh-gate` などに変えるときは、先に旧版で `docker compose … down` するか、変えた後に `up -d --remove-orphans` で旧コンテナを止めてください（残るとポートを掴んだままになります）。ボリュームを別の名前にするときは、`volumes:` に `external: true` と `name: <前のボリューム名>`（`docker volume ls` で確かめる。compose が作ったものは `<プロジェクト名>_ssh-gete-data`）を書きます。書かないと空の新しいボリュームになります。
+- **docker run**: 先に旧コンテナを止めて消し（`docker stop ssh-gete && docker rm ssh-gete` など、付けていた名前で）、**`-v ssh-gete-data:/data` のまま**新しいイメージで起動します（ボリュームは作り直さない）。
+- **環境変数**: イメージは `SSH_GATE_MCP_ADDR`（と `SSH_GATE_CONFIG_DIR`）を持っているので、**`-e SSH_GETE_MCP_ADDR=…` や compose の `SSH_GETE_MCP_ADDR:` で上書きしていたときは必ず `SSH_GATE_MCP_ADDR` に書き換えてください。旧名のままでは効きません**（起動ログに警告が 1 行出ます）。`SSH_GETE_TOKEN` などイメージが持たない変数は旧名でも読みますが、`SSH_GATE_*` への書き換えを勧めます。

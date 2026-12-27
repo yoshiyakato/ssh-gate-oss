@@ -32,6 +32,7 @@ VOLUME ["/data"]
 # 127.0.0.1 以外の待受は Bearer が必須なので、SSH_GATE_TOKEN（または Web 画面でのトークン設定）が
 # 無いうちは MCP は待受を始めない（Web 管理画面は動く）。この環境変数は設定ファイルの
 # mcp.listenAddress / mcp.port より優先する。変えるときは `-e SSH_GATE_MCP_ADDR=...` で上書きする。
+# v1.04 までの `-e SSH_GETE_MCP_ADDR=...` はこの値に負けて効かない（起動ログに警告が出る）ので書き換えること。
 ENV SSH_GATE_MCP_ADDR=0.0.0.0:8787
 
 # 8787: MCP、8788: Web 管理画面
