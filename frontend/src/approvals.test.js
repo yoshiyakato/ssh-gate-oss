@@ -319,6 +319,19 @@ describe('renderCommandsPage', () => {
     expect(root.querySelector('[data-action="approve-command"]').disabled).toBe(false);
   });
 
+  it('shows the connection workDir and added PATH / variable names (u10), only when set', async () => {
+    state.data.requests = [request('R1')];
+    await render();
+    expect(root.querySelector('.approval-workdir')).toBeNull();
+    expect(root.querySelector('.approval-env')).toBeNull();
+    backend.target = okTarget({ workDir: '/srv/app', pathPrepend: ['/opt/go/bin'], envNames: ['LANG'] });
+    state.data.requests = [request('R2')];
+    await render();
+    expect(root.querySelector('.approval-workdir').textContent).toBe('/srv/app');
+    expect(root.querySelector('.approval-env').textContent).toBe('PATH+=/opt/go/bin, LANG');
+    expect(root.querySelector('#approval-target').textContent).toContain('作業フォルダ');
+  });
+
   it('says the host key is not trusted yet when none is recorded', async () => {
     state.data.requests = [request('R1')];
     backend.target = okTarget({ resolvedBy: 'name', hostKey: { known: false, keys: [] } });

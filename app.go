@@ -181,14 +181,20 @@ type Connection struct {
 	BaudRate      int    `json:"baudRate"`
 	// DataBits (5-8), Parity (none/odd/even/mark/space) and StopBits
 	// ("1"/"1.5"/"2") are serial-only. RTS/CTS flow control is not supported.
-	DataBits        int      `json:"dataBits"`
-	Parity          string   `json:"parity"`
-	StopBits        string   `json:"stopBits"`
-	ConnectTimeout  int      `json:"connectTimeout"`
-	CommandTimeout  int      `json:"commandTimeout"`
-	Tags            []string `json:"tags"`
-	Description     string   `json:"description"`
-	MCPFirstTrust   bool     `json:"mcpFirstTrust"`
+	DataBits       int      `json:"dataBits"`
+	Parity         string   `json:"parity"`
+	StopBits       string   `json:"stopBits"`
+	ConnectTimeout int      `json:"connectTimeout"`
+	CommandTimeout int      `json:"commandTimeout"`
+	Tags           []string `json:"tags"`
+	Description    string   `json:"description"`
+	MCPFirstTrust  bool     `json:"mcpFirstTrust"`
+	// WorkDir, PathPrepend and Env are the SSH-only initial working
+	// directory and environment for MCP commands and AI sessions
+	// (phase9-ux.md u10, conn_env.go). Env entries are NAME=VALUE.
+	WorkDir         string   `json:"workDir"`
+	PathPrepend     []string `json:"pathPrepend"`
+	Env             []string `json:"env"`
 	LastTestResult  string   `json:"lastTestResult"`
 	LastTestAt      string   `json:"lastTestAt"`
 	LastTestMessage string   `json:"lastTestMessage"`
@@ -1299,6 +1305,9 @@ func (a *App) saveConnection(connection Connection) (result ActionResult, post f
 		}
 		connection.SerialPort, connection.BaudRate = "", 0
 		connection.DataBits, connection.Parity, connection.StopBits = 0, "", ""
+		if field, msg := validateConnEnv(connection); field != "" {
+			return ActionResult{OK: false, Code: "invalid_env", Field: field, ID: connection.ID, Message: msg}, nil
+		}
 	}
 	if a.store == nil {
 		return ActionResult{OK: false, Code: "storage", Message: errStoreUnavailable.Error()}, nil
@@ -2291,6 +2300,7 @@ func normalizeConnection(connection Connection) Connection {
 	if connection.Tags == nil {
 		connection.Tags = []string{}
 	}
+	normalizeConnEnv(&connection)
 	return connection
 }
 
@@ -2715,6 +2725,8 @@ func cloneConnections(in []Connection) []Connection {
 	copy(out, in)
 	for i := range out {
 		out[i].Tags = append([]string{}, out[i].Tags...)
+		out[i].PathPrepend = append([]string{}, out[i].PathPrepend...)
+		out[i].Env = append([]string{}, out[i].Env...)
 	}
 	return out
 }

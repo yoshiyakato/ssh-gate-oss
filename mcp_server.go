@@ -279,7 +279,7 @@ func (a *App) dispatchMCP(ctx context.Context, caller mcpCaller, req rpcRequest)
 				"name":    appName,
 				"version": appVersion,
 			},
-			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など）で選べ、期限切れ（state=expired）の要求は resubmit_request で同じ内容のまま出し直せます。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。GUI で有効にしたときだけ使えます）を使います。トークンを作り直した直後も、前のトークンは設定の猶予（既定10分）の間だけ使えます。401 になったときは応答の error.data.reason（missing_token / malformed_header / token_mismatch / token_rotated / token_revoked）と port を人に伝え、設定画面の「Claude Code に登録するコマンド」で登録し直してもらってください。ファイルの受け渡しは base64 をコマンドに貼り込まず、put_file / get_file（SFTP。必ず人間の承認を通ります）を使ってください。出力に秘密が出るコマンドは execute_command の redact で伏せられます。",
+			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など）で選べ、期限切れ（state=expired）の要求は resubmit_request で同じ内容のまま出し直せます。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。人が「AI セッション」→「設定」で有効にしたときだけ使えます。list_hosts の ai_session_available で確認できます）を使います。接続先に作業フォルダ・PATH・環境変数が登録されていれば（list_hosts の cwd / path_prepend / env_names）自動で適用されるので、毎回 cd や export PATH=... を前に付ける必要はありません。トークンを作り直した直後も、前のトークンは設定の猶予（既定10分）の間だけ使えます。401 になったときは応答の error.data.reason（missing_token / malformed_header / token_mismatch / token_rotated / token_revoked）と port を人に伝え、設定画面の「Claude Code に登録するコマンド」で登録し直してもらってください。ファイルの受け渡しは base64 をコマンドに貼り込まず、put_file / get_file（SFTP。必ず人間の承認を通ります）を使ってください。出力に秘密が出るコマンドは execute_command の redact で伏せられます。",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -394,6 +394,8 @@ func (a *App) listHostsForAgent(args listHostsArgs) []map[string]any {
 	// the same per-connection view the sidebar's SessionSummary is built from.
 	terminals := a.terminalRuntime()
 	tag := strings.TrimSpace(args.Tag)
+	// The AI session switch is read once, outside a.mu (u10).
+	aiSettings := a.aiMgr().Settings()
 
 	hosts := make([]map[string]any, 0, len(conns))
 	for _, conn := range conns {
@@ -432,6 +434,14 @@ func (a *App) listHostsForAgent(args listHostsArgs) []map[string]any {
 			"open_terminals":    rt.Open,
 			"inflight":          inflight[conn.ID],
 			"pending_approvals": pending[conn.ID],
+			// u10: where commands start and what is already on PATH, so
+			// the agent need not prefix cd / export to every command.
+			// Env values are not returned (they may be secrets).
+			"cwd":                  conn.WorkDir,
+			"path_prepend":         nonNilStrings(conn.PathPrepend),
+			"env_names":            connEnvNames(conn),
+			"ai_session_available": aiSettings.Enabled,
+			"ai_session_shell":     aiSettings.Enabled && slices.Contains(aiSettings.ShellConnIDs, conn.ID),
 		}
 		// connected_since is the earliest open tab (SessionSummary's
 		// ConnectedSince); without tabs, the earliest running command.
@@ -444,6 +454,13 @@ func (a *App) listHostsForAgent(args listHostsArgs) []map[string]any {
 		hosts = append(hosts, entry)
 	}
 	return hosts
+}
+
+func nonNilStrings(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
 }
 
 func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args executeCommandArgs) (any, *rpcError) {
@@ -1247,23 +1264,28 @@ func mcpTools() []map[string]any {
 		"additionalProperties": false,
 	}
 	hostProps := map[string]any{
-		"name":              str("接続先名"),
-		"type":              map[string]any{"type": "string", "enum": []string{"ssh", "serial"}},
-		"executable":        boolean("MCP から実行できるか（serial は常に false）"),
-		"tags":              strArray,
-		"description":       str("接続先の説明"),
-		"connected":         boolean("ターミナルか実行中のコマンドで接続しているか"),
-		"connected_since":   str("接続開始の日時"),
-		"open_terminals":    map[string]any{"type": "integer"},
-		"inflight":          map[string]any{"type": "integer"},
-		"pending_approvals": map[string]any{"type": "integer"},
-		"in_use":            boolean("serial: このアプリのターミナルで使用中か"),
+		"name":                 str("接続先名"),
+		"type":                 map[string]any{"type": "string", "enum": []string{"ssh", "serial"}},
+		"executable":           boolean("MCP から実行できるか（serial は常に false）"),
+		"tags":                 strArray,
+		"description":          str("接続先の説明"),
+		"connected":            boolean("ターミナルか実行中のコマンドで接続しているか"),
+		"connected_since":      str("接続開始の日時"),
+		"open_terminals":       map[string]any{"type": "integer"},
+		"inflight":             map[string]any{"type": "integer"},
+		"pending_approvals":    map[string]any{"type": "integer"},
+		"in_use":               boolean("serial: このアプリのターミナルで使用中か"),
+		"cwd":                  str("コマンドと AI セッションが始まる作業フォルダ（接続先に登録された値。空ならログイン時のフォルダ＝通常はホーム）"),
+		"path_prepend":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "PATH の先頭に自動で追加されるフォルダ"},
+		"env_names":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "自動で設定される環境変数の名前（値は返しません）"},
+		"ai_session_available": boolean("ssh のみ: AI セッション（open_session / send_line）をこの接続先で使えるか。false なら人が「AI セッション」→「設定」で有効にする必要があります"),
+		"ai_session_shell":     boolean("ssh のみ: open_session の mode=shell をこの接続先で使えるか"),
 	}
 	return append([]map[string]any{
 		{
 			"name":        "list_hosts",
 			"title":       "接続先一覧",
-			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。",
+			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。cwd・path_prepend・env_names は接続先に登録された作業フォルダと環境で、execute_command と AI セッションには自動で適用されるため、毎回 cd や export PATH=... を前に付ける必要はありません。ai_session_available が true なら、cd や環境変数を保ったまま複数行を送る AI セッション（open_session）を使えます。",
 			"annotations": map[string]any{"title": "接続先一覧", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -1280,7 +1302,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":         "execute_command",
 			"title":        "コマンド実行を要求",
-			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。人が承認画面でその接続先に「自動通過」（8時間・24時間・7日間）を設定した場合も、同じ接続先・承認したリスク以下（High は除く）のコマンドは即時実行されます（decided_by=auto:<ID>）。結果には risk と、その理由 risk_reasons が付きます。読み取り系のコマンドは、パスを単一引用符で囲む（例: cat '/var/log/my app.log'）と Low のまま判定されます。二重引用符・$・バッククォート・リダイレクトは High です。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。コマンドが実行できて非ゼロで終了した場合（grep の 1 など）はエラー扱い（isError）にせず、outcome=completed と exit_code を返します。isError になるのは、即時実行でゲート側が失敗した場合（接続不可・認証失敗・ホスト鍵・タイムアウト・中断など。outcome=gate_failed / aborted）だけです。同時実行の上限を超えると server_busy と retry_after_ms を返します。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など。既定 24h、上限は人が設定で決める）で選べます。期限までに承認されないと state=expired になり、resubmit_request で出し直せます。title（件名）と purpose（用途）を付けると、承認画面・一覧・履歴と承認待ちの通知（OS／ブラウザ通知・Webhook）に表示され、人が何の申請かをすぐ判断できます。承認待ちのときは queue_position（承認待ちの中で何番目か）と queue_length も返します。",
+			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。コマンドは接続先に登録された作業フォルダ（list_hosts の cwd）で、登録された PATH・環境変数を設定してから実行されます（cd や export を毎回前に付ける必要はありません。移動できないときは実行せず終了コード 201）。同じ接続先で何段も続ける作業は、ai_session_available が true なら open_session / send_line の方が向いています。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。人が承認画面でその接続先に「自動通過」（8時間・24時間・7日間）を設定した場合も、同じ接続先・承認したリスク以下（High は除く）のコマンドは即時実行されます（decided_by=auto:<ID>）。結果には risk と、その理由 risk_reasons が付きます。読み取り系のコマンドは、パスを単一引用符で囲む（例: cat '/var/log/my app.log'）と Low のまま判定されます。二重引用符・$・バッククォート・リダイレクトは High です。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。コマンドが実行できて非ゼロで終了した場合（grep の 1 など）はエラー扱い（isError）にせず、outcome=completed と exit_code を返します。isError になるのは、即時実行でゲート側が失敗した場合（接続不可・認証失敗・ホスト鍵・タイムアウト・中断など。outcome=gate_failed / aborted）だけです。同時実行の上限を超えると server_busy と retry_after_ms を返します。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など。既定 24h、上限は人が設定で決める）で選べます。期限までに承認されないと state=expired になり、resubmit_request で出し直せます。title（件名）と purpose（用途）を付けると、承認画面・一覧・履歴と承認待ちの通知（OS／ブラウザ通知・Webhook）に表示され、人が何の申請かをすぐ判断できます。承認待ちのときは queue_position（承認待ちの中で何番目か）と queue_length も返します。",
 			"annotations":  map[string]any{"title": "コマンド実行を要求", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true},
 			"inputSchema":  executeSchema,
 			"outputSchema": object(executeProps),

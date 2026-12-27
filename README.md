@@ -97,7 +97,7 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 
 | ツール | 役割 |
 |---|---|
-| `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別） |
+| `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別。作業フォルダ `cwd`・AI セッションを使えるか `ai_session_available` も返す） |
 | `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可）。`approval_ttl`（`1h` / `8h` / `24h` / `7d` など）で承認待ちの期限を選べる |
 | `request_command_execution` | 同上 |
 | `get_request_status` | 要求の状態と結果を取得。`wait_seconds` で終わるまで待てる。承認待ちなら `queue_position` / `queue_length` も返す。期限切れは `state=expired`・`expired=true` |
@@ -136,6 +136,10 @@ base64 をコマンドに貼り込む代わりに `put_file` / `get_file` を使
 | `pending` / `running` | 承認待ち / 実行中 | 付かない |
 
 互換のため `state`（非ゼロ終了は `failed` / `auto_failed`）と `error_kind`（`exit_nonzero`）は従来どおり返します。GUI・Web 管理画面では、非ゼロ終了は「完了（終了コード N）」と表示します。
+
+接続先の編集画面の「AI からのコマンドの実行環境」で、作業フォルダ・PATH に足すフォルダ・環境変数を登録できます（GUI とヘッドレス版の Web 画面のどちらでも、設定ファイルでは `workDir` / `pathPrepend` / `env`）。MCP のコマンドと AI セッションはそこで始まるので、エージェントが毎回 `cd` や `export PATH=...` を付ける必要はありません。
+
+cd や環境変数を保ったまま複数行を送る AI セッション（`open_session` / `send_line` ほか）は既定で無効です。使うときは人が「AI セッション」→「設定」→「AI セッションを有効にする」で有効にします（ヘッドレス版の設定ファイルでは `aiSession.enabled: true`）。
 
 ---
 

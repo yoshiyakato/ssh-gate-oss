@@ -475,3 +475,43 @@ describe('editor audit fixes', () => {
     expect(document.querySelector('.editor-alert').textContent).not.toContain('接続先名');
   });
 });
+
+describe('editor workDir / PATH / env (u10)', () => {
+  const submit = () => E.handleEditorSubmit({ target: document.querySelector('#connection-form'), preventDefault() {} }, ctx);
+  it('shows the fields for SSH, sends them, and marks the draft dirty', async () => {
+    const form = document.querySelector('#connection-form');
+    expect(form.querySelector('[name=workDir]')).toBeTruthy();
+    expect(form.querySelector('textarea[name=pathPrepend]')).toBeTruthy();
+    expect(form.querySelector('textarea[name=env]')).toBeTruthy();
+    expect(document.querySelector('#editor-env-section').textContent).toContain('list_hosts');
+    type('workDir', '~/src/app');
+    expect(E.isEditorDirty(state)).toBe(true);
+    type('pathPrepend', '/usr/local/go/bin\n\n ~/.cargo/bin ');
+    type('env', 'LANG=C.UTF-8\nGOFLAGS=-mod=mod\n');
+    App.SaveConnection.mockResolvedValue({ ok: true, id: 'A', message: 'saved' });
+    await submit();
+    const sent = App.SaveConnection.mock.calls.at(-1)[0];
+    expect(sent).toMatchObject({ workDir: '~/src/app', pathPrepend: ['/usr/local/go/bin', '~/.cargo/bin'], env: ['LANG=C.UTF-8', 'GOFLAGS=-mod=mod'] });
+  });
+  it('keeps saved values in the form and in a payload built from a saved row', () => {
+    state.data.connections[0] = { ...saved()[0], workDir: '/srv/app', pathPrepend: ['/opt/bin'], env: ['A=1', 'B=2'] };
+    E.reconcileEditor(state); render();
+    const form = document.querySelector('#connection-form');
+    expect(form.querySelector('[name=workDir]').value).toBe('/srv/app');
+    expect(form.querySelector('[name=pathPrepend]').value).toBe('/opt/bin');
+    expect(form.querySelector('[name=env]').value).toBe('A=1\nB=2');
+    expect(E.isEditorDirty(state)).toBe(false);
+    // Saving something else must not wipe them (the backend writes every column).
+    expect(E.connectionPayload(state.data.connections[0])).toMatchObject({ workDir: '/srv/app', pathPrepend: ['/opt/bin'], env: ['A=1', 'B=2'] });
+  });
+  it('serial payloads never carry them, and a backend field error is shown at the field', async () => {
+    expect(E.connectionPayload({ ...saved()[0], type: 'Serial', workDir: '/x', env: ['A=1'], pathPrepend: ['/y'] }))
+      .toMatchObject({ workDir: '', pathPrepend: [], env: [] });
+    type('workDir', 'relative');
+    App.SaveConnection.mockResolvedValue({ ok: false, code: 'invalid_env', field: 'workDir', message: '作業フォルダは / で始まる絶対パス' });
+    await submit();
+    const input = document.querySelector('#connection-form [name=workDir]');
+    expect(input.classList.contains('is-invalid')).toBe(true);
+    expect(document.querySelector('[data-field-error=workDir]').textContent).toContain('絶対パス');
+  });
+});

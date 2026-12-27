@@ -93,6 +93,10 @@ type aiExecTransport struct {
 	out       io.Writer
 	newFilter func() aiTextFilter
 	cwd       string
+	// prelude is the connection's exports (u10), written before the
+	// gateway's cwd and overlay on every line so the agent's own export /
+	// unset still wins.
+	prelude string
 
 	mu        sync.Mutex // leaf
 	cur       *aiExecLine
@@ -113,9 +117,15 @@ func (l *aiExecLine) Done() <-chan struct{}       { return l.done }
 func (l *aiExecLine) Outcome() aiTransportOutcome { <-l.done; return l.outcome }
 
 // newExecTransport takes ownership of client, asks a POSIX shell for the
-// initial directory (`pwd -P` on stdin) and starts the keepalive.
-func newExecTransport(ctx context.Context, client *ssh.Client, shell string, out io.Writer, newFilter func() aiTextFilter) (aiTransport, error) {
-	t := &aiExecTransport{client: client, shell: shell, out: out, newFilter: newFilter, done: make(chan struct{})}
+// initial directory (`pwd -P` on stdin) and starts the keepalive. prelude
+// and probe come from the connection (connAIExecPrelude / connAIExecProbe);
+// an empty probe is plain `pwd -P`. A probe that exits 201 could not enter
+// the connection's workDir (errAIWorkDirMissing).
+func newExecTransport(ctx context.Context, client *ssh.Client, shell string, out io.Writer, newFilter func() aiTextFilter, prelude, probe string) (aiTransport, error) {
+	t := &aiExecTransport{client: client, shell: shell, out: out, newFilter: newFilter, prelude: prelude, done: make(chan struct{})}
+	if probe == "" {
+		probe = "pwd -P\n"
+	}
 	stop := context.AfterFunc(ctx, func() { _ = client.Close() })
 	defer stop()
 	session, err := newSessionContext(ctx, client, aiExecOpenTimeout)
@@ -124,7 +134,7 @@ func newExecTransport(ctx context.Context, client *ssh.Client, shell string, out
 		return nil, err
 	}
 	var stdout, stderr bytes.Buffer
-	session.Stdin = strings.NewReader("pwd -P\n")
+	session.Stdin = strings.NewReader(probe)
 	session.Stdout = &aiCappedBuffer{buf: &stdout, max: 64 * 1024}
 	session.Stderr = &aiCappedBuffer{buf: &stderr, max: 64 * 1024}
 	err = session.Run(aiExecCommand(shell))
@@ -137,6 +147,9 @@ func newExecTransport(ctx context.Context, client *ssh.Client, shell string, out
 	if err != nil || !strings.HasPrefix(cwd, "/") || strings.Contains(cwd, "\n") {
 		var exitErr *ssh.ExitError
 		t.Close()
+		if errors.As(err, &exitErr) && exitErr.ExitStatus() == connWorkDirExitCode {
+			return nil, errAIWorkDirMissing
+		}
 		if err == nil || errors.As(err, &exitErr) {
 			return nil, errAINoPOSIXShell
 		}
@@ -199,7 +212,8 @@ func (t *aiExecTransport) StartLine(ctx context.Context, plan aiLinePlan) (aiLin
 	}
 	stdout := &aiExecStream{t: t, marker: cwdMark, filter: newFilter()}
 	stderr := &aiExecStream{t: t, marker: errMark, filter: newFilter()}
-	session.Stdin = bytes.NewReader(buildExecScript(plan.Cwd, plan.Env, plan.Unset, plan.Line, nonce, plan.CdProbe))
+	session.Stdin = io.MultiReader(strings.NewReader(t.prelude),
+		bytes.NewReader(buildExecScript(plan.Cwd, plan.Env, plan.Unset, plan.Line, nonce, plan.CdProbe)))
 	session.Stdout = stdout
 	session.Stderr = stderr
 	if err := session.Start(aiExecCommand(t.shell)); err != nil {

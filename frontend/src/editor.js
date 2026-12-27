@@ -61,6 +61,14 @@ export const EDITOR_I18N = {
     'edit.passwordClearAria': '入力したパスワードを消す',
     'edit.connectTimeout': '接続タイムアウト（秒）',
     'edit.commandTimeout': 'コマンド実行タイムアウト（秒）',
+    'edit.envSection': 'AI からのコマンドの実行環境',
+    'edit.envSectionHelp': 'MCP のコマンドと AI セッションは、ここで指定した作業フォルダで、PATH と環境変数を設定してから実行します（人のターミナルには効きません）。エージェントは list_hosts で作業フォルダを確認できます。',
+    'edit.workDir': '作業フォルダ',
+    'edit.workDirHelp': '/ で始まる絶対パスか ~/...。空欄ならログイン時のフォルダ（通常はホーム）。移動できないときはコマンドを実行しません。',
+    'edit.pathPrepend': 'PATH に追加するフォルダ（1 行に 1 つ）',
+    'edit.pathPrependHelp': 'PATH の先頭に追加します。例: /usr/local/go/bin、~/.cargo/bin',
+    'edit.env': '環境変数（1 行に NAME=値）',
+    'edit.envHelp': '値はエージェントには返しませんが、データベースには平文で保存されます。パスワードやトークンは書かないでください。',
     'edit.serialPort': 'シリアルポート',
     'edit.rescan': '再スキャン',
     'edit.noPorts': 'ポートが見つかりません',
@@ -170,6 +178,14 @@ export const EDITOR_I18N = {
     'edit.passwordClearAria': 'Clear the entered password',
     'edit.connectTimeout': 'Connect Timeout (sec)',
     'edit.commandTimeout': 'Command Timeout (sec)',
+    'edit.envSection': 'Environment for AI commands',
+    'edit.envSectionHelp': 'MCP commands and AI sessions run in this working directory with this PATH and these variables (human terminals are not affected). Agents see the working directory in list_hosts.',
+    'edit.workDir': 'Working directory',
+    'edit.workDirHelp': 'An absolute path or ~/... . Blank: the login directory (usually home). If it cannot be entered, the command is not run.',
+    'edit.pathPrepend': 'Directories to add to PATH (one per line)',
+    'edit.pathPrependHelp': 'Put in front of PATH. Example: /usr/local/go/bin, ~/.cargo/bin',
+    'edit.env': 'Environment variables (NAME=value per line)',
+    'edit.envHelp': 'Values are never returned to agents, but they are stored in plain text in the database. Do not put passwords or tokens here.',
     'edit.serialPort': 'Serial Port',
     'edit.rescan': 'Rescan',
     'edit.noPorts': 'No ports found',
@@ -257,7 +273,12 @@ const PARITIES = ['none', 'odd', 'even', 'mark', 'space'];
 const STOP_BITS = ['1', '1.5', '2'];
 const SERIAL_FIELDS = ['dataBits', 'parity', 'stopBits'];
 // Text inputs SaveConnection may name in result.field (E5).
-const TEXT_ERROR_FIELDS = ['name', 'host', 'user', 'credential'];
+const TEXT_ERROR_FIELDS = ['name', 'host', 'user', 'credential', 'workDir', 'pathPrepend', 'env'];
+
+// lineList splits a textarea (one entry per line) into its non-blank lines.
+function lineList(value) {
+  return String(value ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+}
 
 function emptyTest() {
   return { ok: null, message: '', target: '', connId: '' };
@@ -450,6 +471,9 @@ function newDraft(t) {
     commandTimeout: 30,
     tags: [],
     description: '',
+    workDir: '',
+    pathPrepend: [],
+    env: [],
     credentialSet: false,
     mcpFirstTrust: false,
     lastTestResult: '',
@@ -489,6 +513,9 @@ function syncFormToDraft(state) {
     tags: ('tags' in data ? String(data.tags) : (base.tags ?? []).join(', '))
       .split(',').map((tag) => tag.trim()).filter(Boolean),
     description: pick('description'),
+    workDir: pick('workDir'),
+    pathPrepend: 'pathPrepend' in data ? lineList(data.pathPrepend) : [...(base.pathPrepend ?? [])],
+    env: 'env' in data ? lineList(data.env) : [...(base.env ?? [])],
   };
   return editor.draft;
 }
@@ -531,6 +558,9 @@ export function connectionPayload(connection) {
     tags: [...(connection.tags ?? [])],
     description: connection.description ?? '',
     mcpFirstTrust: serial ? false : Boolean(connection.mcpFirstTrust),
+    workDir: serial ? '' : (connection.workDir ?? ''),
+    pathPrepend: serial ? [] : [...(connection.pathPrepend ?? [])],
+    env: serial ? [] : [...(connection.env ?? [])],
   };
 }
 
@@ -849,6 +879,7 @@ function renderForm(state, ctx) {
           ${isSerial ? serialDropsSSHNotice(state, t, connection) : ''}
           ${isSerial ? serialFields(state, ctx, connection) : sshFields(state, t, connection)}
           ${isSerial ? '' : hostKeyCol(t, connection)}
+          ${isSerial ? '' : envFields(state, t, connection)}
           ${inputCol(t('edit.tags'), 'tags', (connection.tags ?? []).join(', '), 'text', 'col-12')}
           <div class="col-12">
             <label class="form-label fw-bold">${escapeHtml(t('edit.description'))}</label>
@@ -906,6 +937,32 @@ function sshFields(state, t, connection) {
     ${isPassword(connection) ? passwordCol(state, t, connection) : keyPathCol(state, t, connection)}
     ${inputCol(t('edit.connectTimeout'), 'connectTimeout', connection.connectTimeout, 'number')}
     ${inputCol(t('edit.commandTimeout'), 'commandTimeout', connection.commandTimeout, 'number')}
+  `;
+}
+
+// The working directory / PATH / variables for MCP commands and AI
+// sessions (phase9-ux.md u10). SSH only.
+function envFields(state, t, connection) {
+  const area = (name, label, help, value) => `
+    <div class="col-12 col-md-6">
+      <label class="form-label fw-bold">${escapeHtml(label)}</label>
+      <textarea class="form-control font-monospace${invalidClass(state, name)}" name="${name}" rows="3" aria-invalid="${invalidClass(state, name) ? 'true' : 'false'}" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">${escapeHtml(value)}</textarea>
+      ${invalidFeedback(state, name)}
+      <div class="form-text">${escapeHtml(help)}</div>
+    </div>`;
+  return `
+    <div class="col-12" id="editor-env-section">
+      <div class="fw-bold">${escapeHtml(t('edit.envSection'))}</div>
+      <div class="form-text mt-0">${escapeHtml(t('edit.envSectionHelp'))}</div>
+    </div>
+    <div class="col-12">
+      <label class="form-label fw-bold">${escapeHtml(t('edit.workDir'))}</label>
+      <input class="form-control font-monospace${invalidClass(state, 'workDir')}" name="workDir" type="text" value="${escapeHtml(connection.workDir ?? '')}" placeholder="~/src/app" aria-invalid="${invalidClass(state, 'workDir') ? 'true' : 'false'}" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
+      ${invalidFeedback(state, 'workDir')}
+      <div class="form-text">${escapeHtml(t('edit.workDirHelp'))}</div>
+    </div>
+    ${area('pathPrepend', t('edit.pathPrepend'), t('edit.pathPrependHelp'), (connection.pathPrepend ?? []).join('\n'))}
+    ${area('env', t('edit.env'), t('edit.envHelp'), (connection.env ?? []).join('\n'))}
   `;
 }
 

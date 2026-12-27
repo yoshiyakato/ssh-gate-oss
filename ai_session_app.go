@@ -46,7 +46,7 @@ func (a *App) newAIExecTransport(ctx context.Context, conn Connection, opt aiTra
 	if err != nil {
 		return nil, err
 	}
-	return newExecTransport(ctx, client, opt.Shell, opt.Out, opt.NewFilter)
+	return newExecTransport(ctx, client, opt.Shell, opt.Out, opt.NewFilter, connAIExecPrelude(conn), connAIExecProbe(conn))
 }
 
 // ---------------------------------------------------------------------------

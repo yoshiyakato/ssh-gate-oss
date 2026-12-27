@@ -193,8 +193,17 @@ describe('connectionDirtyState', () => {
   it('editableSnapshot drops non-editable fields', () => {
     const snap = editableSnapshot({ ...sshSaved, lastTestResult: 'ok', credentialSet: true, mcpFirstTrust: true });
     expect(Object.keys(snap).sort()).toEqual(
-      ['authMethod', 'commandTimeout', 'connectTimeout', 'credential', 'description', 'host', 'name', 'port', 'tags', 'type', 'user'],
+      ['authMethod', 'commandTimeout', 'connectTimeout', 'credential', 'description', 'env', 'host', 'name', 'pathPrepend', 'port', 'tags', 'type', 'user', 'workDir'],
     );
+  });
+
+  it('workDir / pathPrepend / env changes are dirty; blank lines are not (u10)', () => {
+    const saved = { ...sshSaved, workDir: '/srv', pathPrepend: ['/opt/bin'], env: ['A=1'] };
+    expect(connectionDirtyState({ ...saved, pathPrepend: ['/opt/bin', ''] }, saved)).toBe('saved');
+    expect(connectionDirtyState({ ...saved, workDir: '/srv/app' }, saved)).toBe('modified');
+    expect(connectionDirtyState({ ...saved, env: ['A=2'] }, saved)).toBe('modified');
+    // Serial rows have none of them.
+    expect(Object.keys(editableSnapshot({ ...saved, type: 'Serial' }))).not.toContain('workDir');
   });
 });
 
