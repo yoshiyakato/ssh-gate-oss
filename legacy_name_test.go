@@ -194,6 +194,10 @@ func TestMigrateLegacyStoreFromOldUserDirectory(t *testing.T) {
 		legacyDBFileName + ".bak-v4":     "bak",
 		legacyDBFileName + ".bak-v4-123": "bak2",
 	}
+	// A hot journal of the old instance lock must stay behind.
+	if err := os.WriteFile(filepath.Join(legacy, legacyDBFileName+".lock-journal"), []byte("j"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(legacy, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -229,7 +233,7 @@ func TestMigrateLegacyStoreFromOldUserDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.Contains(e.Name(), legacyAppName) || strings.Contains(e.Name(), ".migrate-tmp") || e.Name() == legacyMigratedMarker {
+		if strings.Contains(e.Name(), legacyAppName) || strings.Contains(e.Name(), ".migrate-tmp") || e.Name() == legacyMigratedMarker || e.Name() == dbFileName+".lock-journal" {
 			t.Fatalf("unexpected file in the new directory: %s", e.Name())
 		}
 	}

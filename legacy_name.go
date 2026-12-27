@@ -296,10 +296,11 @@ func copyLegacyData(src, dst string) error {
 // half-finished copies are ours.
 func skipLegacyEntry(name string) bool {
 	switch name {
-	case legacyLockName, legacyDBFileName + ".lock", legacyMigratedMarker:
+	case legacyLockName, legacyMigratedMarker:
 		return true
 	}
-	return strings.Contains(name, ".migrate-tmp")
+	// ssh-gete.sqlite.lock and its -journal / -wal.
+	return strings.HasPrefix(name, legacyDBFileName+".lock") || strings.Contains(name, ".migrate-tmp")
 }
 
 // copyLegacyEntry copies a regular file or a directory tree; symlinks and
