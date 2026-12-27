@@ -185,7 +185,7 @@ func (a *App) lookupViews(caller mcpCaller, entries []requestLookup, includeOutp
 			views = append(views, map[string]any{"request_id": entry.ID, "error_kind": "not_found", "message": "request not found"})
 			continue
 		}
-		views = append(views, requestView(entry.Request, includeOutput))
+		views = append(views, a.withQueuePosition(requestView(entry.Request, includeOutput), entry.Request))
 	}
 	return views
 }

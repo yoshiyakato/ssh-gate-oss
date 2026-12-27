@@ -88,6 +88,9 @@ func (a *App) recordCommandRequest(req CommandRequest) error {
 	a.requests = append([]CommandRequest{req}, a.requests...)
 	a.notifyRequestsChangedLocked()
 	a.mu.Unlock()
+	if req.Status == statePending {
+		a.announcePendingRequest(req)
+	}
 	return nil
 }
 
@@ -670,7 +673,14 @@ func (a *App) queueCommand(conn Connection, command string, reason string, reque
 // timeout is attached before the request is published, so no approval can
 // see the request without it.
 func (a *App) queueCommandWithTimeout(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int) (CommandRequest, error) {
+	return a.queueLabeledCommand(conn, command, reason, requestLabels{}, requestedBy, risk, clientRequestID, timeoutSeconds)
+}
+
+// queueLabeledCommand is queueCommandWithTimeout with the agent's title and
+// purpose (u07), set before the request is published and announced.
+func (a *App) queueLabeledCommand(conn Connection, command string, reason string, labels requestLabels, requestedBy string, risk string, clientRequestID string, timeoutSeconds int) (CommandRequest, error) {
 	req := newCommandRequest(conn, command, reason, requestedBy, risk, statePending)
+	req.Title, req.Purpose = labels.Title, labels.Purpose
 	req.ClientRequestID = clientRequestID
 	setRequestTimeout(&req, timeoutSeconds)
 	return req, a.recordCommandRequest(req)

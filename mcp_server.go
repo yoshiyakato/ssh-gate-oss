@@ -82,6 +82,9 @@ type executeCommandArgs struct {
 	ClientRequestID string `json:"client_request_id"`
 	TimeoutSeconds  int    `json:"timeout_seconds"`
 	ForceQueue      bool   `json:"force_queue"`
+	// Title (件名) and Purpose (用途) label the request for the approver (u07).
+	Title   string `json:"title"`
+	Purpose string `json:"purpose"`
 }
 
 type listHostsArgs struct {
@@ -417,6 +420,11 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 	if args.TimeoutSeconds < 0 || args.TimeoutSeconds > 3600 {
 		return nil, invalidParams("timeout_seconds must be 1-3600")
 	}
+	labels, err := normalizeRequestLabels(args.Title, args.Purpose)
+	if err != nil {
+		return nil, invalidParams(err.Error())
+	}
+	args.Title, args.Purpose = labels.Title, labels.Purpose
 	agentName := commandAgentName(args)
 	if caller.Agent != "" {
 		if agentName == "" {
@@ -451,7 +459,7 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 		if a.isAISessionLine(existing) {
 			return toolError("idempotency_conflict", "client_request_id was already used for an AI session line; use a different value", nil), nil
 		}
-		out := executeView(existing)
+		out := a.withQueuePosition(executeView(existing), existing)
 		out["deduplicated"] = true
 		// Same isError rule as the original answer (runBypassedCommand).
 		return toolResult(out, executeFailed(existing)), nil
@@ -472,11 +480,11 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 
 	risk := classifyRisk(args.Command)
 	if a.needsHumanApproval(conn, risk, args.Command, caller, agentName, args.ForceQueue) {
-		req, err := a.queueCommandWithTimeout(conn, args.Command, args.Reason, agentName, risk, args.ClientRequestID, args.TimeoutSeconds)
+		req, err := a.queueLabeledCommand(conn, args.Command, args.Reason, labels, agentName, risk, args.ClientRequestID, args.TimeoutSeconds)
 		if err != nil {
 			return toolError("storage", err.Error(), nil), nil
 		}
-		out := executeView(req)
+		out := a.withQueuePosition(executeView(req), req)
 		// Approval bypass needs the agent's own token; with the shared token
 		// (or none) a grant for this name is ignored.
 		if !args.ForceQueue && !caller.mayBypassAs(agentName) && a.agentApprovalBypassEnabled(agentName) {
@@ -518,6 +526,7 @@ func (a *App) runBypassedCommand(ctx context.Context, conn Connection, args exec
 		return busyResult()
 	}
 	req := newCommandRequest(conn, args.Command, args.Reason, agentName, risk, stateAutoRunning)
+	req.Title, req.Purpose = args.Title, args.Purpose
 	req.ExecutedCommand = args.Command
 	req.ApprovedRisk = risk
 	req.DecidedBy = "bypass:" + agentName
@@ -720,6 +729,12 @@ func requestView(req CommandRequest, includeOutput bool) map[string]any {
 	}
 	if req.ClientRequestID != "" {
 		out["client_request_id"] = req.ClientRequestID
+	}
+	if req.Title != "" {
+		out["title"] = req.Title
+	}
+	if req.Purpose != "" {
+		out["purpose"] = req.Purpose
 	}
 	if req.SessionID != "" { // a line of an AI session (REQ-016)
 		out["session_id"] = req.SessionID
@@ -929,6 +944,10 @@ func mcpTools() []map[string]any {
 		"stderr":            str("標準エラー（終了後のみ）"),
 		"stdout_truncated":  boolean("stdout が上限で切り詰められたか"),
 		"stderr_truncated":  boolean("stderr が上限で切り詰められたか"),
+		"title":             str("件名（execute_command の title）"),
+		"purpose":           str("用途（execute_command の purpose）"),
+		"queue_position":    map[string]any{"type": "integer", "description": "承認待ち（pending）のとき、承認待ち全体の中で古い順に何番目か（1 が先頭）"},
+		"queue_length":      map[string]any{"type": "integer", "description": "承認待ち（pending）のとき、承認待ちの総数"},
 		"message":           str("request_id が見つからないときの説明"),
 	}
 	executeProps := map[string]any{
@@ -969,6 +988,8 @@ func mcpTools() []map[string]any {
 			"client_request_id": map[string]any{"type": "string", "maxLength": maxClientRequestIDLen, "description": "冪等キー。同じ agent_name と値での再送は新規実行せず既存の request_id を返します（24時間）"},
 			"force_queue":       boolean("承認省略が許可されていても承認キューに入れる"),
 			"timeout_seconds":   map[string]any{"type": "integer", "minimum": 1, "maximum": 3600, "description": "実行タイムアウト（省略時は接続先の設定）"},
+			"title":             map[string]any{"type": "string", "maxLength": maxTitleRunes, "description": "件名（任意・1行）。承認画面・一覧・履歴・通知の見出しに表示されます。例: P-252 DB バックアップ確認"},
+			"purpose":           map[string]any{"type": "string", "maxLength": maxPurposeRunes, "description": "用途（任意）。何のための作業かを承認者に伝えます。承認画面・履歴・通知に表示されます"},
 		},
 		"required":             []string{"host", "command"},
 		"additionalProperties": false,
@@ -1007,7 +1028,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":         "execute_command",
 			"title":        "コマンド実行を要求",
-			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。",
+			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。title（件名）と purpose（用途）を付けると、承認画面・一覧・履歴と承認待ちの通知（OS／ブラウザ通知・Webhook）に表示され、人が何の申請かをすぐ判断できます。承認待ちのときは queue_position（承認待ちの中で何番目か）と queue_length も返します。",
 			"annotations":  map[string]any{"title": "コマンド実行を要求", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true},
 			"inputSchema":  executeSchema,
 			"outputSchema": object(executeProps),
@@ -1023,7 +1044,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":        "get_request_status",
 			"title":       "要求の状態を取得",
-			"description": "request_id の状態と結果を返します。エージェント用トークンで認証した場合、ほかのエージェントの要求は not_found になります。wait_seconds を指定すると、いずれかの要求が終了状態（succeeded / failed / rejected など）になるかその秒数が経つまで待ってから返します。",
+			"description": "request_id の状態と結果を返します。エージェント用トークンで認証した場合、ほかのエージェントの要求は not_found になります。wait_seconds を指定すると、いずれかの要求が終了状態（succeeded / failed / rejected など）になるかその秒数が経つまで待ってから返します。state=pending は人の承認待ち、running / auto_running は実行中です。pending の要求には queue_position（承認待ちの中で古い順に何番目か、1 が先頭）と queue_length を付けます。",
 			"annotations": map[string]any{"title": "要求の状態を取得", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",

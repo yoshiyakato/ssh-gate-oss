@@ -426,6 +426,9 @@ func (s *Store) migrate() error {
 		// (0 = the connection's command timeout), so an approval after a
 		// restart still honours it (N11).
 		{"command_requests", "timeout_seconds", `ALTER TABLE command_requests ADD COLUMN timeout_seconds INTEGER NOT NULL DEFAULT 0`},
+		// title / purpose are the agent's optional labels (件名・用途, u07).
+		{"command_requests", "title", `ALTER TABLE command_requests ADD COLUMN title TEXT NOT NULL DEFAULT ''`},
+		{"command_requests", "purpose", `ALTER TABLE command_requests ADD COLUMN purpose TEXT NOT NULL DEFAULT ''`},
 	}
 	for _, col := range columns {
 		if err := addColumnIfMissing(tx, col.table, col.name, col.ddl); err != nil {
@@ -1063,7 +1066,7 @@ func (s *Store) importLegacyData(conns []Connection, settings *MCPSettings, toke
 
 const requestColumns = `id, connection_id, host, user, command, executed_command, reason, requested_by, requested_at,
 	risk, approved_risk, status, stdout, stderr, duration, decided_by, decided_at, finished_at, exit_code, error_kind,
-	client_request_id, expires_at, target_fp, timeout_seconds`
+	client_request_id, expires_at, target_fp, timeout_seconds, title, purpose`
 
 func scanRequest(scanner interface{ Scan(...any) error }) (CommandRequest, error) {
 	var req CommandRequest
@@ -1071,7 +1074,7 @@ func scanRequest(scanner interface{ Scan(...any) error }) (CommandRequest, error
 	err := scanner.Scan(&req.ID, &req.ConnectionID, &req.Host, &req.User, &req.Command, &req.ExecutedCommand,
 		&req.Reason, &req.RequestedBy, &req.RequestedAt, &req.Risk, &req.ApprovedRisk, &req.Status, &req.Stdout,
 		&req.Stderr, &req.Duration, &req.DecidedBy, &req.DecidedAt, &req.FinishedAt, &exitCode, &req.ErrorKind,
-		&req.ClientRequestID, &req.ExpiresAt, &req.TargetFP, &req.TimeoutSeconds)
+		&req.ClientRequestID, &req.ExpiresAt, &req.TargetFP, &req.TimeoutSeconds, &req.Title, &req.Purpose)
 	if exitCode.Valid {
 		code := int(exitCode.Int64)
 		req.ExitCode = &code
@@ -1122,12 +1125,13 @@ func execInsertCommandRequest(db interface {
 		INSERT INTO command_requests (
 			id, connection_id, host, user, command, executed_command, reason, requested_by, requested_at,
 			risk, approved_risk, status, stdout, stderr, duration, decided_by, decided_at, finished_at,
-			exit_code, error_kind, client_request_id, expires_at, target_fp, timeout_seconds, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			exit_code, error_kind, client_request_id, expires_at, target_fp, timeout_seconds, title, purpose,
+			created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		req.ID, req.ConnectionID, req.Host, req.User, req.Command, req.ExecutedCommand, req.Reason, req.RequestedBy,
 		req.RequestedAt, req.Risk, req.ApprovedRisk, req.Status, req.Stdout, req.Stderr, req.Duration, req.DecidedBy,
 		req.DecidedAt, req.FinishedAt, nullableInt(req.ExitCode), req.ErrorKind, req.ClientRequestID, req.ExpiresAt, req.TargetFP,
-		req.TimeoutSeconds, createdAt, nowRFC3339(),
+		req.TimeoutSeconds, req.Title, req.Purpose, createdAt, nowRFC3339(),
 	)
 	return err
 }

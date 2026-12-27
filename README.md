@@ -29,6 +29,7 @@ SSH に加えて、**シリアルポート**の対話コンソールも内蔵し
 - **人間承認ゲートウェイ** — 要求は承認キューへ。GUI で確認し、必要ならコマンドを微修正して実行。
 - **MCP サーバー内蔵** — JSON-RPC 2.0 over HTTP で `list_hosts` / `execute_command` / `request_command_execution` / `get_command_history` を提供。
 - **リスク分類** — コマンドを High / Medium / Low に推定して表示（人間の判断補助）。
+- **承認待ちの通知** — 要求に件名（`title`）と用途（`purpose`）を付けられ、承認画面・一覧・履歴に表示。承認待ちが来ると OS の通知（GUI）／ブラウザ通知（headless）と、任意の Webhook（Teams 互換）で知らせます。
 - **監査ログ** — 全要求・実行結果・所要時間を SQLite に記録。接続先を消しても履歴は残す。
 - **ライブターミナル（SSH / シリアル）** — 承認フローとは別に、人間が直接操作する対話端末。接続先に種別（SSH/Serial）を持たせ、ターミナルはそれに従属する。
 - **ローカル完結・最小保持** — 既定の待受は `127.0.0.1:8787`。SSH 鍵パスフレーズは保存せずメモリのみ。任意で Bearer 認証。
@@ -80,7 +81,17 @@ go test ./...   # バックエンドのテスト
 | `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別） |
 | `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可） |
 | `request_command_execution` | 同上 |
+| `get_request_status` | 要求の状態と結果を取得（`wait_seconds` で待てる。承認待ちなら `queue_position` / `queue_length` も返す） |
 | `get_command_history` | 承認キューと履歴を取得 |
+
+`execute_command` には任意で `title`（件名・1行・120 文字まで）と `purpose`（用途・1000 文字まで）を付けられます。承認する人は REQ- の ID ではなく件名で要求を見分けられ、通知にも件名が出ます。
+
+```json
+{"host": "db-01", "command": "pg_dump -s app", "agent_name": "claude-desktop",
+ "title": "P-252 スキーマ取得", "purpose": "移行前のスキーマ差分を確認するため", "reason": "読み取りのみ"}
+```
+
+承認待ちの通知は「MCP待受設定」の「承認待ちの通知」で設定します（GUI は OS の通知、headless はブラウザ通知。Webhook URL は両方で使えます）。
 
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
 

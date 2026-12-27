@@ -653,3 +653,54 @@ describe('AI session lines (phase7 §3.7, §8.2)', () => {
     expect(ctx.mountAILineContext).not.toHaveBeenCalled();
   });
 });
+
+// u07: the agent's title (件名) and purpose (用途) on every approval view.
+describe('title and purpose (u07)', () => {
+  beforeEach(() => {
+    makeCtx();
+    backend.target = okTarget();
+  });
+
+  it('shows the title as the queue headline, with the id below', async () => {
+    state.data.requests = [request('REQ-1', { title: 'P-252 DB バックアップ', purpose: '夜間バックアップの確認' }), request('REQ-2')];
+    await render();
+    const rows = [...root.querySelectorAll('[data-select-request]')].filter((row) => row.tagName === 'BUTTON');
+    expect(rows[0].querySelector('.request-title').textContent).toBe('P-252 DB バックアップ');
+    expect(rows[0].textContent).toContain('REQ-1');
+    expect(rows[1].querySelector('.request-title')).toBeNull();
+    expect(rows[1].querySelector('.fw-bold').textContent).toBe('REQ-2');
+  });
+
+  it('shows title and purpose on the approval screen', async () => {
+    state.data.requests = [request('REQ-1', { title: '件名', purpose: '用途の\n説明' })];
+    state.selectedRequestId = 'REQ-1';
+    await render();
+    expect(root.querySelector('.approval-title').textContent).toBe('件名');
+    expect(root.querySelector('.approval-purpose').textContent).toContain('用途の');
+    expect(root.querySelector('.approval-purpose h5').textContent).toBe('用途');
+  });
+
+  it('omits the blocks for an untitled request', async () => {
+    state.data.requests = [request('REQ-1')];
+    state.selectedRequestId = 'REQ-1';
+    await render();
+    expect(root.querySelector('.approval-title')).toBeNull();
+    expect(root.querySelector('.approval-purpose')).toBeNull();
+  });
+
+  it('shows title and purpose in the history', async () => {
+    state.data.requests = [request('REQ-9', { status: 'succeeded', title: '終わった件名', purpose: '終わった用途', reason: '' })];
+    await render();
+    const row = root.querySelector('tr[data-select-request="REQ-9"]');
+    expect(row.querySelector('.request-title').textContent).toBe('終わった件名');
+    expect(row.querySelector('.request-purpose').textContent).toBe('用途: 終わった用途');
+  });
+
+  it('marks hidden characters in the title', async () => {
+    state.data.requests = [request('REQ-1', { title: 'ok‮evil' })];
+    state.selectedRequestId = 'REQ-1';
+    await render();
+    expect(root.querySelector('.approval-hidden-field-warning')).not.toBeNull();
+    expect(root.querySelector('.approval-title').textContent).toContain('<U+202E>');
+  });
+});

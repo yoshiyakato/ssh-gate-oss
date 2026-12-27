@@ -148,6 +148,11 @@ type App struct {
 	terminalState
 	emit              func(name string, payload any) // test hook; nil means Wails runtime
 	onSessionsChanged func()                         // set by NewApp
+	// desktopNotify is a test hook for the OS notification of a new approval
+	// wait (u07); nil means the Wails runtime (notify_wails.go).
+	desktopNotify func(pendingNotice)
+	// webhookInflight counts approval webhook POSTs in flight (notify.go).
+	webhookInflight atomic.Int32
 }
 
 type Connection struct {
@@ -242,6 +247,11 @@ type CommandRequest struct {
 	// (REQ-016). Memory only: filled from ai_session_lines at startup.
 	SessionID  string `json:"sessionId,omitempty"`
 	SessionSeq int    `json:"sessionSeq,omitempty"`
+	// Title (件名) and Purpose (用途) are the agent's optional labels for the
+	// approver: shown in the queue, the approval screen, the history and the
+	// notifications (u07). Empty for older rows.
+	Title   string `json:"title,omitempty"`
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // AgentPolicy is an approval-bypass grant. It only takes effect for requests
@@ -326,10 +336,16 @@ type MCPSettings struct {
 	RequireApprovalSudo    bool     `json:"requireApprovalSudo"`
 	RequireApprovalProd    bool     `json:"requireApprovalProd"`
 	RequireApprovalWriteOp bool     `json:"requireApprovalWriteOp"`
-	ConfigPath             string   `json:"configPath"`
-	Status                 string   `json:"status"`
-	LastError              string   `json:"lastError"`
-	ConnectedAgents        int      `json:"connectedAgents"`
+	// NotifyDesktop announces a new approval wait with an OS notification
+	// (GUI) or a browser notification (headless Web admin) (u07).
+	NotifyDesktop bool `json:"notifyDesktop"`
+	// NotifyWebhookURL, when set, receives a Teams-compatible MessageCard
+	// POST for every new approval wait (u07).
+	NotifyWebhookURL string `json:"notifyWebhookURL"`
+	ConfigPath       string `json:"configPath"`
+	Status           string `json:"status"`
+	LastError        string `json:"lastError"`
+	ConnectedAgents  int    `json:"connectedAgents"`
 	// Derived, never persisted: where agents should connect.
 	LocalURL      string `json:"localURL"`
 	LANAddress    string `json:"lanAddress"`
@@ -1535,6 +1551,10 @@ func (a *App) SaveMCPSettings(settings MCPSettings) ActionResult {
 		a.mu.Unlock()
 		return ActionResult{OK: false, Code: "invalid_listen", Message: err.Error()}
 	}
+	if err := validateWebhookURL(settings.NotifyWebhookURL); err != nil {
+		a.mu.Unlock()
+		return ActionResult{OK: false, Code: "invalid_webhook", Message: err.Error()}
+	}
 	// The Web admin's listener is fixed for this run; an overlapping MCP
 	// listener would break one of them now and stop the next headless start.
 	if webOverlap != nil && settings.Enabled {
@@ -2377,6 +2397,7 @@ func defaultMCPSettings(path string) MCPSettings {
 		RequireApprovalSudo:    true,
 		RequireApprovalProd:    true,
 		RequireApprovalWriteOp: true,
+		NotifyDesktop:          true,
 		ConfigPath:             path,
 		Status:                 "停止中",
 	}
@@ -2439,6 +2460,7 @@ func sanitizeMCPSettings(settings MCPSettings, token string, status string, last
 		origins = append(origins, origin)
 	}
 	settings.AllowedOrigins = origins
+	settings.NotifyWebhookURL = strings.TrimSpace(settings.NotifyWebhookURL)
 	settings.TokenConfigured = token != ""
 	settings.TokenPreview = maskToken(token)
 	settings.TokenInput = ""
