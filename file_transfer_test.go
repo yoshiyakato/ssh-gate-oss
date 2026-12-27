@@ -112,6 +112,24 @@ func TestRedactOutput(t *testing.T) {
 	if got != "[REDACTED] [REDACTED]" {
 		t.Fatalf("several patterns: %q", got)
 	}
+	// A match where group 1 did not take part is redacted whole.
+	got = redactOutput("token=abc AKIAABCDEFGHIJKLMNOP", []string{`token=(\S+)|AKIA[0-9A-Z]{16}`})
+	if got != "token=[REDACTED] [REDACTED]" {
+		t.Fatalf("alternation without the group: %q", got)
+	}
+	// A secret cut by MaxOutputKB: its leading part no longer matches, so
+	// the incomplete last line before the marker is redacted too.
+	cut := "ok line\nkey AKIAABCD\n" + outputTruncatedMarker
+	got = redactStream(cut, []string{`AKIA[0-9A-Z]{16}`})
+	if got != "ok line\n[REDACTED]\n"+outputTruncatedMarker {
+		t.Fatalf("truncated tail: %q", got)
+	}
+	if got := redactStream("AKIAABCD", []string{`AKIA[0-9A-Z]{16}`}); got != "AKIAABCD" {
+		t.Fatalf("untruncated stream changed: %q", got)
+	}
+	if got := redactStream(cut, nil); got != cut {
+		t.Fatalf("no patterns changed the stream: %q", got)
+	}
 	if err := validateRedactPatterns([]string{`a*`}); err == nil {
 		t.Fatal("pattern matching the empty string accepted")
 	}
@@ -176,8 +194,14 @@ func TestPutFileApprovedWritesViaSFTP(t *testing.T) {
 	if got := readRemote(t, sftpTestClient(t, server), "/upload.bin"); !bytes.Equal(got, content) {
 		t.Fatalf("remote content %q", got)
 	}
-	if final, _ := app.findRequest(id); final.TransferContent != nil {
+	final, _ := app.findRequest(id)
+	if final.TransferContent != nil {
 		t.Fatal("put bytes still held after the run")
+	}
+	// The approved risk is the transfer's risk, not classifyRisk of the
+	// one-line summary.
+	if final.ApprovedRisk != "High" {
+		t.Fatalf("approved risk %q, want High", final.ApprovedRisk)
 	}
 }
 

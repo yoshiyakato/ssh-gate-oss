@@ -331,6 +331,11 @@ func (a *App) approve(id string, command string, allowRiskIncrease bool, grantBy
 		return ActionResult{OK: false, Message: fmt.Sprintf("%s は承認期限（%s）を過ぎたため失効しました", id, requestExpiresAt(req).Format(time.RFC3339)), Code: "expired"}
 	}
 	approvedRisk := classifyRisk(command)
+	if req.Transfer != nil {
+		// A transfer's risk comes from transferRisk at request time, not
+		// from classifying its one-line summary.
+		approvedRisk = req.Risk
+	}
 	if command != req.Command && riskRank[approvedRisk] > riskRank[req.Risk] && !allowRiskIncrease {
 		return ActionResult{
 			OK:      false,
@@ -539,8 +544,8 @@ func (a *App) finishRequest(running CommandRequest, state string, result command
 	if len(running.Redact) > 0 {
 		// execute_command's redact (u04): the secret never reaches SQLite,
 		// the agent or the GUI.
-		result.Stdout = redactOutput(result.Stdout, running.Redact)
-		result.Stderr = redactOutput(result.Stderr, running.Redact)
+		result.Stdout = redactStream(result.Stdout, running.Redact)
+		result.Stderr = redactStream(result.Stderr, running.Redact)
 	}
 	defer a.trimTransferContent()
 	updated, err := a.finalizeRequest(running.ID, from, func(r *CommandRequest) {

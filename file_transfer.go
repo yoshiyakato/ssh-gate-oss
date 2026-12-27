@@ -114,8 +114,9 @@ func decodeRedactJSON(raw string) []string {
 
 // ----------------------------------------------------------- path checks
 
-// validateRemotePath refuses paths that could escape where the agent says it
-// writes or reads: ".." segments, backslashes (a Windows server would read
+// validateRemotePath refuses confusing paths (it does not confine: absolute
+// paths and symlinks pass; the control is human approval of the shown path):
+// ".." segments, backslashes (a Windows server would read
 // "..\" as a parent), NUL and other control characters, invisible or
 // reordering characters, a leading "~" (SFTP does not expand it) and a
 // trailing "/". Relative paths are relative to the SFTP login directory.
@@ -180,7 +181,8 @@ func validateRedactPatterns(patterns []string) error {
 
 // redactOutput replaces what each pattern matches with [REDACTED]. A pattern
 // with a capture group replaces only the first group (so "token=(\S+)" keeps
-// "token="). Invalid patterns (never accepted by validateRedactPatterns) are
+// "token="); when that group did not take part in a match, the whole match is
+// replaced. Invalid patterns (never accepted by validateRedactPatterns) are
 // skipped.
 func redactOutput(text string, patterns []string) string {
 	if text == "" {
@@ -203,7 +205,12 @@ func redactOutput(text string, patterns []string) string {
 		prev := 0
 		for _, m := range matches {
 			start, end := m[2*group], m[2*group+1]
-			if start < 0 || start < prev || end <= start {
+			if start < 0 {
+				// The capture group did not take part (an alternation
+				// branch without it): redact the whole match instead.
+				start, end = m[0], m[1]
+			}
+			if start < prev || end <= start {
 				continue
 			}
 			b.WriteString(text[prev:start])
@@ -214,6 +221,30 @@ func redactOutput(text string, patterns []string) string {
 		text = b.String()
 	}
 	return text
+}
+
+// redactStream redacts one captured stream. When the stream was cut at
+// MaxOutputKB, a secret may straddle the cut so that only its leading part
+// was kept and no pattern matches it any more; the incomplete last line
+// before the truncation marker is then replaced with [REDACTED] as well.
+func redactStream(text string, patterns []string) string {
+	if len(patterns) == 0 {
+		return text
+	}
+	suffix := "\n" + outputTruncatedMarker
+	body, truncated := strings.CutSuffix(text, suffix)
+	if !truncated {
+		return redactOutput(text, patterns)
+	}
+	head, tail := "", body
+	if i := strings.LastIndexByte(body, '\n'); i >= 0 {
+		head, tail = body[:i+1], body[i+1:]
+	}
+	head = redactOutput(head, patterns)
+	if tail != "" {
+		tail = redactedMark
+	}
+	return head + tail + suffix
 }
 
 // --------------------------------------------------------------- errors
