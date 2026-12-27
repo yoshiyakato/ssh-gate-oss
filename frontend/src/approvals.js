@@ -701,7 +701,8 @@ function fillTargetPanel(panel, target, t) {
     const row = (label, ...value) => [el('dt', { class: 'col-sm-4', text: label }), el('dd', { class: 'col-sm-8 mb-1' }, ...value)];
     const fp = (value, cls) => (value ? el('code', { class: cls, text: value }) : el('span', { class: `text-secondary ${cls}`, text: t('appr.target.noFp') }));
     const keys = target.hostKey?.keys ?? [];
-    const hostKey = target.executable === false
+    // Serial and adb targets have no SSH host key (phase8-adb.md §9).
+    const hostKey = target.executable === false || target.type === 'ADB'
       ? null
       : row(t('appr.target.hostKey'), keys.length
         ? keys.map((key) => el('div', { class: 'approval-hostkey' }, el('span', { class: 'text-secondary me-1', text: key.type ?? '' }), el('code', { text: key.fingerprint ?? '' })))
