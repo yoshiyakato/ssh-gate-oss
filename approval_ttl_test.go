@@ -137,6 +137,19 @@ func TestExecuteCommandApprovalTTLCapped(t *testing.T) {
 	}
 }
 
+// Both notices survive when the TTL is capped and the bypass grant cannot be
+// used through the shared token (review minor on u05).
+func TestExecuteCommandApprovalTTLCappedKeepsBothNotices(t *testing.T) {
+	app := newTestApp(t)
+	setMaxApprovalHours(t, app, 8)
+	app.setAgentApprovalBypass("a", true)
+	out, isErr := callTool(t, app, "execute_command", `{"host":"ローカル確認用","command":"uptime","agent_name":"a","approval_ttl":"7d"}`)
+	notice, _ := out["notice"].(string)
+	if isErr || out["state"] != statePending || !strings.Contains(notice, "capped") || !strings.Contains(notice, "agent token") {
+		t.Fatalf("capped + bypass notice: %v", out)
+	}
+}
+
 // expireByClock moves the app clock past every deadline.
 func expireByClock(app *App, ahead time.Duration) {
 	app.mu.Lock()

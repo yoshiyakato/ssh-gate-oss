@@ -497,7 +497,12 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 		// Approval bypass needs the agent's own token; with the shared token
 		// (or none) a grant for this name is ignored.
 		if !args.ForceQueue && !caller.mayBypassAs(agentName) && a.agentApprovalBypassEnabled(agentName) {
-			out["notice"] = "approval bypass is granted to this agent name but only works with its agent token; queued for human approval"
+			bypassNotice := "approval bypass is granted to this agent name but only works with its agent token; queued for human approval"
+			if prev, ok := out["notice"].(string); ok && prev != "" {
+				out["notice"] = prev + "; " + bypassNotice
+			} else {
+				out["notice"] = bypassNotice
+			}
 		}
 		return toolResult(out, false), nil
 	}

@@ -920,7 +920,8 @@ func (a *App) findRequestByClientID(agentName string, clientRequestID string) (C
 	if clientRequestID == "" {
 		return CommandRequest{}, false
 	}
-	cutoff := time.Now().Add(-24 * time.Hour).UnixMilli()
+	now := a.clock()
+	cutoff := now.Add(-24 * time.Hour).UnixMilli()
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	for _, req := range a.requests {
@@ -929,7 +930,7 @@ func (a *App) findRequestByClientID(agentName string, clientRequestID string) (C
 		}
 		// A request still waiting for approval keeps its key past 24 hours
 		// (approval_ttl can be up to MaxApprovalHours, u05).
-		if req.Status == statePending && time.Now().Before(requestExpiresAt(req)) {
+		if req.Status == statePending && now.Before(requestExpiresAt(req)) {
 			return req, true
 		}
 		if millis, err := parseRequestIDMillis(req.ID); err == nil && millis >= cutoff {
