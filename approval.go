@@ -319,7 +319,8 @@ func (a *App) approve(id string, command string, allowRiskIncrease bool, grantBy
 	if !ok {
 		return ActionResult{OK: false, Code: "not_found", Message: "承認対象のリクエストが見つかりません"}
 	}
-	if command == "" {
+	if command == "" || req.Transfer != nil {
+		// A file transfer is not editable: what runs is what was shown.
 		command = req.Command
 	}
 	if req.Status != statePending {
@@ -356,6 +357,11 @@ func (a *App) approve(id string, command string, allowRiskIncrease bool, grantBy
 		return ActionResult{OK: false, Code: "target_unknown", Message: targetUnknownMessage}
 	}
 	agentName := strings.TrimSpace(req.RequestedBy)
+	if grantBypass && req.Transfer != nil {
+		// Approval bypass never covers file transfers (u04), so granting it
+		// from one would promise something it cannot do.
+		return ActionResult{OK: false, Code: "transfer_no_bypass", Pending: true, Message: "ファイル転送の要求からは承認省略を許可できません。「承認して実行」を使ってください"}
+	}
 	if grantBypass {
 		if agentName == "" {
 			return ActionResult{OK: false, Code: "required", Message: "承認省略にはエージェント名が必要です"}
@@ -441,7 +447,7 @@ func (a *App) approve(id string, command string, allowRiskIncrease bool, grantBy
 		}
 		return done(ActionResult{OK: false, Code: "canceled", Message: fmt.Sprintf("%s は切断されたため実行しませんでした%s", id, bypassNote)})
 	}
-	result, execErr := a.executeSSH(execCtx, conn, command, timeout, guiCredentialTimeout)
+	result, execErr := a.executeRequest(execCtx, conn, running, command, timeout, guiCredentialTimeout)
 	if errors.Is(execErr, errShuttingDown) {
 		// finishRequest records it as interrupted.
 		_, _ = a.finishRequest(running, stateFailed, result, execErr)
@@ -505,6 +511,14 @@ func agentErrorMessage(errorKind string) string {
 		return "command timed out"
 	case "canceled":
 		return "command was canceled"
+	case "file_exists":
+		return "the file already exists"
+	case "file_too_large":
+		return "the file is larger than the transfer limit"
+	case "content_unavailable":
+		return "the put_file content was lost; call put_file again"
+	case "transfer":
+		return "file transfer failed"
 	}
 	return "execution failed"
 }
@@ -522,7 +536,15 @@ func (a *App) finishRequest(running CommandRequest, state string, result command
 	if errors.Is(execErr, errShuttingDown) {
 		state = stateInterrupted
 	}
+	if len(running.Redact) > 0 {
+		// execute_command's redact (u04): the secret never reaches SQLite,
+		// the agent or the GUI.
+		result.Stdout = redactOutput(result.Stdout, running.Redact)
+		result.Stderr = redactOutput(result.Stderr, running.Redact)
+	}
+	defer a.trimTransferContent()
 	updated, err := a.finalizeRequest(running.ID, from, func(r *CommandRequest) {
+		applyTransferResult(r, result)
 		r.Status = state
 		r.Stdout = result.Stdout
 		r.Stderr = result.Stderr
@@ -568,6 +590,7 @@ func (a *App) RejectCommand(id string) ActionResult {
 		r.Status = stateRejected
 		r.DecidedBy = decidedByGUI
 		r.DecidedAt = nowRFC3339()
+		r.TransferContent = nil
 	})
 	if errors.Is(err, errStateConflict) {
 		return ActionResult{OK: false, Message: fmt.Sprintf("%s は既に処理済みです（%s）", id, updated.Status), Code: "not_pending"}
@@ -670,8 +693,16 @@ func (a *App) queueCommand(conn Connection, command string, reason string, reque
 // timeout is attached before the request is published, so no approval can
 // see the request without it.
 func (a *App) queueCommandWithTimeout(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int) (CommandRequest, error) {
+	return a.queueCommandWithOptions(conn, command, reason, requestedBy, risk, clientRequestID, timeoutSeconds, nil)
+}
+
+// queueCommandWithOptions is queueCommandWithTimeout with execute_command's
+// redact patterns (u04), stored with the request so an approval after a
+// restart still applies them.
+func (a *App) queueCommandWithOptions(conn Connection, command string, reason string, requestedBy string, risk string, clientRequestID string, timeoutSeconds int, redact []string) (CommandRequest, error) {
 	req := newCommandRequest(conn, command, reason, requestedBy, risk, statePending)
 	req.ClientRequestID = clientRequestID
+	req.Redact = redact
 	setRequestTimeout(&req, timeoutSeconds)
 	return req, a.recordCommandRequest(req)
 }
@@ -861,6 +892,7 @@ func isExitError(err error) bool {
 func classifyExecError(err error) string {
 	var missing *passphraseMissingError
 	var credErr *credentialError
+	var transferErr *transferError
 	switch {
 	case err == nil:
 		return ""
@@ -868,6 +900,8 @@ func classifyExecError(err error) string {
 		// Checked first: a keychain wait stopped by a disconnect or shutdown
 		// is a credentialError wrapping the stop cause.
 		return "canceled"
+	case errors.As(err, &transferErr):
+		return transferErr.kind
 	case errors.As(err, &credErr):
 		return "credential_unavailable"
 	case isExitError(err):
@@ -929,6 +963,7 @@ func (a *App) expireRequest(id string) {
 		r.Status = stateExpired
 		r.DecidedAt = nowRFC3339()
 		r.FinishedAt = r.DecidedAt
+		r.TransferContent = nil
 	})
 	if err != nil && !errors.Is(err, errStateConflict) {
 		log.Printf("expire request %s: %v", id, err)

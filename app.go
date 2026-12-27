@@ -242,6 +242,16 @@ type CommandRequest struct {
 	// (REQ-016). Memory only: filled from ai_session_lines at startup.
 	SessionID  string `json:"sessionId,omitempty"`
 	SessionSeq int    `json:"sessionSeq,omitempty"`
+	// Transfer is set for a put_file / get_file request (u04): direction,
+	// remote path, size and sha256 for the approval screen. Stored as
+	// command_requests.transfer_json.
+	Transfer *FileTransfer `json:"transfer,omitempty"`
+	// TransferContent is the bytes of a pending put_file, or the bytes a
+	// get_file read. Memory only: never stored and never sent to the UI.
+	TransferContent []byte `json:"-"`
+	// Redact is execute_command's redact patterns (RE2), applied to stdout and
+	// stderr before the result is stored. Stored as redact_json.
+	Redact []string `json:"redact,omitempty"`
 }
 
 // AgentPolicy is an approval-bypass grant. It only takes effect for requests
@@ -299,37 +309,39 @@ func (c mcpCaller) mayBypassAs(agentName string) bool {
 }
 
 type MCPSettings struct {
-	Enabled                bool     `json:"enabled"`
-	ListenAddress          string   `json:"listenAddress"`
-	Port                   int      `json:"port"`
-	Transport              string   `json:"transport"`
-	BaseURL                string   `json:"baseURL"`
-	MCPPath                string   `json:"mcpPath"`
-	HealthPath             string   `json:"healthPath"`
-	AuditPath              string   `json:"auditPath"`
-	BearerEnabled          bool     `json:"bearerEnabled"`
-	TokenName              string   `json:"tokenName"`
-	TokenInput             string   `json:"tokenInput,omitempty"`
-	TokenPreview           string   `json:"tokenPreview"`
-	TokenConfigured        bool     `json:"tokenConfigured"`
-	TokenFromEnv           bool     `json:"tokenFromEnv"`
-	AllowedOrigins         []string `json:"allowedOrigins"`
-	TLSMode                string   `json:"tlsMode"`
-	ProxyMode              string   `json:"proxyMode"`
-	MaxBodyKB              int      `json:"maxBodyKB"`
-	MaxOutputKB            int      `json:"maxOutputKB"`
-	RequestTimeout         int      `json:"requestTimeout"`
-	DefaultConnectTimeout  int      `json:"defaultConnectTimeout"`
-	DefaultCommandTimeout  int      `json:"defaultCommandTimeout"`
-	StrictHostKey          bool     `json:"strictHostKey"`
-	AutoExecuteLowRisk     bool     `json:"autoExecuteLowRisk"`
-	RequireApprovalSudo    bool     `json:"requireApprovalSudo"`
-	RequireApprovalProd    bool     `json:"requireApprovalProd"`
-	RequireApprovalWriteOp bool     `json:"requireApprovalWriteOp"`
-	ConfigPath             string   `json:"configPath"`
-	Status                 string   `json:"status"`
-	LastError              string   `json:"lastError"`
-	ConnectedAgents        int      `json:"connectedAgents"`
+	Enabled         bool     `json:"enabled"`
+	ListenAddress   string   `json:"listenAddress"`
+	Port            int      `json:"port"`
+	Transport       string   `json:"transport"`
+	BaseURL         string   `json:"baseURL"`
+	MCPPath         string   `json:"mcpPath"`
+	HealthPath      string   `json:"healthPath"`
+	AuditPath       string   `json:"auditPath"`
+	BearerEnabled   bool     `json:"bearerEnabled"`
+	TokenName       string   `json:"tokenName"`
+	TokenInput      string   `json:"tokenInput,omitempty"`
+	TokenPreview    string   `json:"tokenPreview"`
+	TokenConfigured bool     `json:"tokenConfigured"`
+	TokenFromEnv    bool     `json:"tokenFromEnv"`
+	AllowedOrigins  []string `json:"allowedOrigins"`
+	TLSMode         string   `json:"tlsMode"`
+	ProxyMode       string   `json:"proxyMode"`
+	MaxBodyKB       int      `json:"maxBodyKB"`
+	MaxOutputKB     int      `json:"maxOutputKB"`
+	// MaxTransferKB caps one put_file / get_file (u04).
+	MaxTransferKB          int    `json:"maxTransferKB"`
+	RequestTimeout         int    `json:"requestTimeout"`
+	DefaultConnectTimeout  int    `json:"defaultConnectTimeout"`
+	DefaultCommandTimeout  int    `json:"defaultCommandTimeout"`
+	StrictHostKey          bool   `json:"strictHostKey"`
+	AutoExecuteLowRisk     bool   `json:"autoExecuteLowRisk"`
+	RequireApprovalSudo    bool   `json:"requireApprovalSudo"`
+	RequireApprovalProd    bool   `json:"requireApprovalProd"`
+	RequireApprovalWriteOp bool   `json:"requireApprovalWriteOp"`
+	ConfigPath             string `json:"configPath"`
+	Status                 string `json:"status"`
+	LastError              string `json:"lastError"`
+	ConnectedAgents        int    `json:"connectedAgents"`
 	// Derived, never persisted: where agents should connect.
 	LocalURL      string `json:"localURL"`
 	LANAddress    string `json:"lanAddress"`
@@ -442,6 +454,10 @@ type commandResult struct {
 	Stderr   string
 	Duration time.Duration
 	ExitCode *int
+	// Content and SHA256 are a file transfer's result (u04): the bytes a
+	// get_file read and the sha256 of what was written or read.
+	Content []byte
+	SHA256  string
 }
 
 type storedMCPSettings struct {
@@ -2369,6 +2385,7 @@ func defaultMCPSettings(path string) MCPSettings {
 		ProxyMode:              "無効",
 		MaxBodyKB:              256,
 		MaxOutputKB:            128,
+		MaxTransferKB:          defaultMaxTransferKB,
 		RequestTimeout:         30,
 		DefaultConnectTimeout:  10,
 		DefaultCommandTimeout:  30,
@@ -2414,6 +2431,10 @@ func sanitizeMCPSettings(settings MCPSettings, token string, status string, last
 	if settings.MaxOutputKB <= 0 {
 		settings.MaxOutputKB = 128
 	}
+	if settings.MaxTransferKB <= 0 {
+		settings.MaxTransferKB = defaultMaxTransferKB
+	}
+	settings.MaxTransferKB = min(settings.MaxTransferKB, maxMaxTransferKB)
 	if settings.RequestTimeout <= 0 {
 		settings.RequestTimeout = 30
 	}

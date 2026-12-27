@@ -83,6 +83,23 @@ export const APPROVALS_I18N = {
     'appr.hidden.warning': 'このコマンドには、見えない文字・表示順を入れ替える文字・ASCII以外の記号が含まれています。画面の見た目と実際に実行される内容が違う可能性があります。該当する文字を <U+XXXX> で示しています',
     'appr.hidden.fieldWarning': '要求元または理由に見えない文字などが含まれています（<U+XXXX> で表示）',
     'appr.hidden.preview': '実際の文字（見えない文字を表示）',
+    'appr.transfer.title': 'ファイル転送（SFTP）',
+    'appr.transfer.direction': '方向',
+    'appr.transfer.put': 'アップロード（エージェント → 接続先に書き込み）',
+    'appr.transfer.get': 'ダウンロード（接続先から読み取り → エージェント）',
+    'appr.transfer.path': 'ファイル名（接続先のパス）',
+    'appr.transfer.size': 'サイズ',
+    'appr.transfer.sizeUnknown': '読み取り後に確定（上限 {max}）',
+    'appr.transfer.sizeLimit': '設定の上限',
+    'appr.transfer.sha256': 'SHA-256',
+    'appr.transfer.overwrite': '既存のファイル',
+    'appr.transfer.overwriteYes': '上書きする',
+    'appr.transfer.overwriteNo': '上書きしない（あれば失敗）',
+    'appr.transfer.readonly': 'ファイル転送の要求は編集できません。内容が違うときは拒否してください',
+    'appr.transfer.noBypass': 'ファイル転送には承認省略を使えません',
+    'appr.code.transfer_no_bypass': 'ファイル転送の要求からは承認省略を許可できません。「承認して実行」を使ってください',
+    'appr.redact.title': '出力の伏せ字（正規表現）',
+    'appr.redact.hint': '一致した所は [REDACTED] に置き換えてから保存します（この画面にも伏せ字で表示されます）',
   },
   en: {
     'appr.target.title': 'Execution target',
@@ -136,11 +153,28 @@ export const APPROVALS_I18N = {
     'appr.hidden.warning': 'This command contains invisible characters, characters that reorder the display, or symbols outside ASCII. What you see may not be what runs. Those characters are shown as <U+XXXX>',
     'appr.hidden.fieldWarning': 'The agent name or the reason contains invisible or unusual characters (shown as <U+XXXX>)',
     'appr.hidden.preview': 'Actual characters (invisible ones shown)',
+    'appr.transfer.title': 'File transfer (SFTP)',
+    'appr.transfer.direction': 'Direction',
+    'appr.transfer.put': 'Upload (agent → write to the host)',
+    'appr.transfer.get': 'Download (read from the host → agent)',
+    'appr.transfer.path': 'File name (path on the host)',
+    'appr.transfer.size': 'Size',
+    'appr.transfer.sizeUnknown': 'Known after reading (limit {max})',
+    'appr.transfer.sizeLimit': 'the configured limit',
+    'appr.transfer.sha256': 'SHA-256',
+    'appr.transfer.overwrite': 'Existing file',
+    'appr.transfer.overwriteYes': 'Overwrite',
+    'appr.transfer.overwriteNo': 'Do not overwrite (fails if it exists)',
+    'appr.transfer.readonly': 'A file transfer cannot be edited. Reject it if it is not what you expect',
+    'appr.transfer.noBypass': 'Approval bypass does not apply to file transfers',
+    'appr.code.transfer_no_bypass': 'Approval bypass cannot be granted from a file transfer. Use “Approve & Execute”',
+    'appr.redact.title': 'Output redaction (regular expressions)',
+    'appr.redact.hint': 'Matches are replaced with [REDACTED] before the result is stored (this screen shows them redacted too)',
   },
 };
 
 // The ActionResult codes approve can return (approval.go).
-export const APPROVAL_CODES = Object.freeze(['not_pending', 'expired', 'risk_increased', 'bearer_required', 'target_changed', 'target_unknown', 'shutting_down', 'serial_not_supported', 'canceled', 'storage']);
+export const APPROVAL_CODES = Object.freeze(['not_pending', 'expired', 'risk_increased', 'bearer_required', 'target_changed', 'target_unknown', 'shutting_down', 'serial_not_supported', 'canceled', 'storage', 'transfer_no_bypass']);
 
 export function createApprovalsState() {
   return {
@@ -243,8 +277,10 @@ export function agentHasToken(state, agentName) {
 }
 
 // bypassAvailability mirrors the backend precondition (approval.go): an agent
-// name, and the shared Bearer token or the agent's own token.
+// name, and the shared Bearer token or the agent's own token. A file transfer
+// (u04) never takes a bypass grant.
 export function bypassAvailability(state, request) {
+  if (request?.transfer) return { allowed: false, reasonKey: 'appr.transfer.noBypass' };
   if (!text(request?.requestedBy)) return { allowed: false, reasonKey: 'appr.bypass.needsAgent' };
   if (state.data?.mcp?.bypassAllowed || agentHasToken(state, request.requestedBy)) return { allowed: true, reasonKey: '' };
   return { allowed: false, reasonKey: 'cmd.bypassNeedsBearer' };
@@ -569,6 +605,53 @@ function aiLineContextSlot(selected, ctx) {
   return slot;
 }
 
+// formatBytes is a size for people: bytes below 1 KiB, else KiB / MiB with
+// the exact byte count.
+export function formatBytes(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return '-';
+  if (n < 1024) return `${n} B`;
+  const unit = n < 1024 * 1024 ? ['KiB', 1024] : ['MiB', 1024 * 1024];
+  return `${(n / unit[1]).toFixed(1)} ${unit[0]} (${n} B)`;
+}
+
+// transferPanel shows a put_file / get_file request (u04): direction, file
+// name, size, SHA-256 and the overwrite flag. The path goes in as marked
+// text, like the command.
+export function transferPanel(selected, t, maxTransferKB) {
+  const transfer = selected?.transfer;
+  if (!transfer) return null;
+  const put = transfer.direction === 'put';
+  const row = (label, ...value) => [el('dt', { class: 'col-sm-4', text: label }), el('dd', { class: 'col-sm-8 mb-1' }, ...value)];
+  const max = Number(transfer.maxBytes) > 0
+    ? formatBytes(transfer.maxBytes)
+    : (Number(maxTransferKB) > 0 ? formatBytes(Number(maxTransferKB) * 1024) : t('appr.transfer.sizeLimit'));
+  const size = put || selected.status !== 'pending'
+    ? formatBytes(transfer.size)
+    : t('appr.transfer.sizeUnknown', { max });
+  return el('div', { class: 'approval-transfer alert alert-info mb-3', dataset: { direction: transfer.direction } },
+    el('h5', { class: 'fw-bold', text: t('appr.transfer.title') }),
+    el('dl', { class: 'row small mb-0' },
+      row(t('appr.transfer.direction'), el('strong', { class: 'approval-transfer-direction', text: t(put ? 'appr.transfer.put' : 'appr.transfer.get') })),
+      row(t('appr.transfer.path'), el('code', { class: 'approval-transfer-path', dir: 'ltr', style: LTR_STYLE }, markedText(transfer.path ?? ''))),
+      row(t('appr.transfer.size'), el('span', { class: 'approval-transfer-size', text: size })),
+      transfer.sha256 ? row(t('appr.transfer.sha256'), el('code', { class: 'approval-transfer-sha256 text-break', text: transfer.sha256 })) : null,
+      put ? row(t('appr.transfer.overwrite'), el('span', {
+        class: `approval-transfer-overwrite${transfer.overwrite ? ' text-danger fw-bold' : ''}`,
+        text: t(transfer.overwrite ? 'appr.transfer.overwriteYes' : 'appr.transfer.overwriteNo'),
+      })) : null));
+}
+
+// redactPanel lists execute_command's redact patterns (u04).
+export function redactPanel(selected, t) {
+  const patterns = Array.isArray(selected?.redact) ? selected.redact : [];
+  if (!patterns.length) return null;
+  return el('div', { class: 'approval-redact mb-3' },
+    el('h5', { class: 'fw-bold', text: t('appr.redact.title') }),
+    el('ul', { class: 'small mb-1' }, patterns.map((p) => el('li', {}, el('code', { dir: 'ltr', style: LTR_STYLE }, markedText(p))))),
+    el('div', { class: 'form-text', text: t('appr.redact.hint') }));
+}
+
 function terminalPanel(title, content, error = false) {
   return el('div', { class: 'col-12 col-lg-6' },
     el('div', { class: `terminal-panel${error ? ' terminal-error' : ''}` },
@@ -589,8 +672,9 @@ export function commandDetail(selected, ctx) {
         class: 'form-control font-monospace',
         id: 'approval-command',
         dataset: { requestId: selected.id },
-        // A line of an AI session cannot be edited (phase7 §3.6, §8.2).
-        readonly: selected.sessionId ? true : undefined,
+        // A line of an AI session cannot be edited (phase7 §3.6, §8.2), nor
+        // can a file transfer (u04).
+        readonly: selected.sessionId || selected.transfer ? true : undefined,
         rows: 3,
         spellcheck: 'false',
         autocapitalize: 'none',
@@ -599,7 +683,7 @@ export function commandDetail(selected, ctx) {
         style: LTR_STYLE,
         value: selected.command ?? '',
       }),
-      el('div', { class: 'form-text', text: selected.sessionId ? t('approval.aiReadonly') : t('cmd.editHint') }),
+      el('div', { class: 'form-text', text: selected.transfer ? t('appr.transfer.readonly') : (selected.sessionId ? t('approval.aiReadonly') : t('cmd.editHint')) }),
       hiddenCommand ? el('div', { class: 'mt-2 approval-hidden-preview' },
         el('div', { class: 'small fw-bold', text: t('appr.hidden.preview') }),
         el('pre', { class: 'command-block mb-0' }, el('code', { dir: 'ltr', style: LTR_STYLE }, markedText(selected.command ?? '')))) : null,
@@ -618,8 +702,10 @@ export function commandDetail(selected, ctx) {
     warnings,
     agentLine(selected, ctx),
     metaLine(selected, t),
+    transferPanel(selected, t, state.data?.mcp?.maxTransferKB),
     pending ? targetPanel(selected.id, cachedTarget(state, selected.id), t) : null,
     selected.sessionId ? aiLineContextSlot(selected, ctx) : null,
+    redactPanel(selected, t),
     el('div', { class: 'mb-3' },
       el('div', { class: 'd-flex justify-content-between align-items-center mb-2' },
         el('h5', { class: 'fw-bold mb-0', text: t('cmd.plannedCommand') }),

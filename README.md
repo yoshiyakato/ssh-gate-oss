@@ -81,8 +81,11 @@ go test ./...   # バックエンドのテスト
 | `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可） |
 | `request_command_execution` | 同上 |
 | `get_command_history` | 承認キューと履歴を取得 |
+| `put_file` / `get_file` | SFTP でファイルを書き込む / 読み取る（必ず承認キュー経由。承認画面にファイル名・サイズ・方向・SHA-256 を表示。上限は「ファイル転送の上限（KB）」、既定 1024 KB。上書きは `overwrite=true` のときだけ） |
 
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
+
+base64 をコマンドに貼り込む代わりに `put_file` / `get_file` を使ってください。`get_file` の内容は `get_request_status` の `content_base64` で受け取ります（メモリにだけ保持）。`execute_command` の `redact`（正規表現の配列）を指定すると、出力の一致箇所を `[REDACTED]` にしてから保存・返却します（署名付き URL やトークンを伏せる用途）。
 
 ---
 
