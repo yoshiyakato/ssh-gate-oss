@@ -285,8 +285,11 @@ type wrapperSpec struct {
 	args, flags, shell []string
 	optional, needs    []string
 	operands           int
-	cmdRequired        bool
-	privileged         bool
+	// shellJoin wrappers run the rest of the line through sh -c (watch
+	// without -x, sg): it is classified as a shell line.
+	shellJoin   bool
+	cmdRequired bool
+	privileged  bool
 }
 
 var wrappers = map[string]wrapperSpec{
@@ -352,9 +355,10 @@ var wrappers = map[string]wrapperSpec{
 	},
 	"logwrapper": {flags: []string{"-a", "-d", "-k", "-x"}},
 	"watch": {
-		args:     []string{"-n", "--interval", "-q", "--equexit"},
-		flags:    []string{"-b", "--beep", "-e", "--errexit", "-g", "--chgexit", "-t", "--no-title", "-w", "--no-wrap", "-x", "--exec", "-c", "--color", "-C", "--no-color", "-p", "--precise", "-r", "--no-rerun"},
-		optional: []string{"-d", "--differences"},
+		shellJoin: true,
+		args:      []string{"-n", "--interval", "-q", "--equexit"},
+		flags:     []string{"-b", "--beep", "-e", "--errexit", "-g", "--chgexit", "-t", "--no-title", "-w", "--no-wrap", "-x", "--exec", "-c", "--color", "-C", "--no-color", "-p", "--precise", "-r", "--no-rerun"},
+		optional:  []string{"-d", "--differences"},
 	},
 	"strace": {
 		args: []string{"-o", "--output", "-e", "-p", "--attach", "-s", "--string-limit", "-u", "--user", "-E", "--env", "-a", "--columns",
@@ -367,7 +371,7 @@ var wrappers = map[string]wrapperSpec{
 		args:  []string{"-o", "--output", "-e", "-p", "-s", "-u", "-a", "--align", "-A", "-D", "--debug", "-l", "--library", "-L", "-n", "--indent", "-x", "-F", "--config", "-w", "--where"},
 		flags: []string{"-b", "--no-signals", "-c", "-C", "--demangle", "-f", "-h", "--help", "-i", "-r", "-S", "-t", "-tt", "-ttt", "-T", "-V", "--version"},
 	},
-	"sg":      {shell: []string{"-c"}, operands: 1, cmdRequired: true, privileged: true},
+	"sg":      {shell: []string{"-c"}, operands: 1, cmdRequired: true, privileged: true, shellJoin: true},
 	"runuser": {args: []string{"-u", "--user", "-g", "--group", "-G", "--supp-group", "-w", "--whitelist-environment"}, flags: []string{"-m", "-p", "--preserve-environment"}, shell: []string{"-c", "--command", "-s", "--shell", "-l", "--login", "-", "--session-command", "-P", "--pty"}, needs: []string{"-u", "--user"}, cmdRequired: true, privileged: true},
 	"setpriv": {
 		args: []string{"--reuid", "--regid", "--ruid", "--rgid", "--euid", "--egid", "--groups", "--securebits", "--pdeathsig", "--inh-caps", "--ambient-caps",
@@ -519,7 +523,7 @@ var interpreters = map[string]bool{
 }
 
 func analyzeSegment(words []string) commandAnalysis {
-	return analyzeSegmentWith(words, nil, nil)
+	return analyzeSegmentWith(words, nil, nil, nil)
 }
 
 // segmentRule classifies the command a segment runs once leading
@@ -534,7 +538,15 @@ type segmentRule func(base string, args []string) (commandAnalysis, bool)
 // into analyzeSegmentWith.
 type laterHighRule func(base string, args []string) (high bool, known bool)
 
-func analyzeSegmentWith(words []string, rule segmentRule, later laterHighRule) commandAnalysis {
+// lineRule classifies a whole command line found inside a word (a quoted
+// argument that a wrapper or an unknown program may hand to sh -c). nil is
+// analyzeCommandWith(line, false): no quotes inside.
+type lineRule func(line string) commandAnalysis
+
+func analyzeSegmentWith(words []string, rule segmentRule, later laterHighRule, line lineRule) commandAnalysis {
+	if line == nil {
+		line = func(l string) commandAnalysis { return analyzeCommandWith(l, false) }
+	}
 	result := commandAnalysis{risk: "Low"}
 	raise := func(risk string, reason string) {
 		if riskRank[risk] > riskRank[result.risk] {
@@ -567,12 +579,28 @@ func analyzeSegmentWith(words []string, rule segmentRule, later laterHighRule) c
 		} else {
 			raise("Medium", name+" 経由で実行")
 		}
-		words, ok = peelWrapperOptions(name, opts, words[1:])
+		rest, ok := peelWrapperOptions(name, opts, words[1:])
 		if !ok {
 			return highAnalysis(name + " のオプションを読み取れない（シェル起動・ファイル編集・未知のオプション）")
 		}
+		if opts.shellJoin && !(name == "watch" && watchExecMode(words[1:len(words)-len(rest)])) {
+			// watch (without -x) and sg hand the rest to sh -c: read it as
+			// a shell line, so watch 'rm -rf /x' is rm (second recheck).
+			if len(rest) > 0 {
+				result.note(name + " は後ろを sh -c で実行する（中のコマンドで判定）")
+				result.merge(line(strings.Join(rest, " ")))
+			}
+			return result
+		}
+		words = rest
 	}
 	if len(words) == 0 {
+		return result
+	}
+	if strings.ContainsAny(words[0], " \t") {
+		// A quoted command name after a wrapper ('rm -rf /x'): read the
+		// words as the shell line they look like (fail closed).
+		result.merge(line(strings.Join(words, " ")))
 		return result
 	}
 	name := words[0]
@@ -586,7 +614,7 @@ func analyzeSegmentWith(words []string, rule segmentRule, later laterHighRule) c
 		if inner, ok := rule(base, args); ok {
 			result.merge(inner)
 			if result.risk == "Medium" {
-				if why := laterHighCommand(args, later); why != "" {
+				if why := laterHighCommand(base, args, later, line); why != "" {
 					raise("High", why)
 				}
 			}
@@ -604,7 +632,7 @@ func analyzeSegmentWith(words []string, rule segmentRule, later laterHighRule) c
 		result.note(shown + " は読み取り専用（許可一覧）")
 	default:
 		raise("Medium", shown+" は読み取り専用の許可一覧にない（またはこの使い方は書き込みを伴う）")
-		if why := laterHighCommand(args, later); why != "" {
+		if why := laterHighCommand(base, args, later, line); why != "" {
 			raise("High", why)
 		}
 	}
@@ -622,6 +650,50 @@ var laterHighNames = map[string]bool{
 	"chmod": true, "chown": true, "chgrp": true, "setfacl": true, "crontab": true, "find": true, "systemctl": true, "service": true,
 }
 
+// namesOnlyCommand reports a command whose arguments are names or search
+// patterns that it looks up, never runs: man rm, type rm, git grep reboot.
+// Options that start a program (man -P / -H, git grep -O) do not count.
+func namesOnlyCommand(name string, args []string) bool {
+	switch name {
+	case "man":
+		return !hasShortFlag(args, 'P') && !hasShortFlag(args, 'H') && !hasArg(args, "--pager", "--html", "--browser") && !hasArgPrefix(args, "--pager=", "--html=")
+	case "type", "whatis", "apropos", "locate", "mlocate", "plocate", "whereis":
+		return true
+	case "git":
+		return len(args) > 0 && args[0] == "grep" && !hasArgPrefix(args, "-O", "--open-files-in-pager")
+	case "dpkg", "dpkg-query":
+		return len(args) > 0 && (args[0] == "-l" || args[0] == "--list" || args[0] == "-s" || args[0] == "--status" || args[0] == "-L" || args[0] == "--listfiles" || args[0] == "-S" || args[0] == "--search")
+	case "apt", "apt-cache":
+		return len(args) > 0 && (args[0] == "show" || args[0] == "search" || args[0] == "policy" || args[0] == "list" || args[0] == "showpkg" || args[0] == "depends" || args[0] == "rdepends")
+	case "rpm":
+		return len(args) > 0 && (args[0] == "-q" || strings.HasPrefix(args[0], "-q"))
+	}
+	return false
+}
+
+// watchExecMode reports watch -x / --exec among watch's options: then the
+// command runs without sh -c.
+func watchExecMode(opts []string) bool {
+	for _, o := range opts {
+		if o == "--exec" {
+			return true
+		}
+		if strings.HasPrefix(o, "-") && !strings.HasPrefix(o, "--") {
+			// -x alone or in a cluster before an option that takes a value
+			// (-xn1).
+			for _, c := range o[1:] {
+				if c == 'x' {
+					return true
+				}
+				if c == 'n' || c == 'q' || c == 'd' {
+					break
+				}
+			}
+		}
+	}
+	return false
+}
+
 // laterHighChecks bounds how many named words one segment checks; a segment
 // with more is High (fail closed).
 const laterHighChecks = 64
@@ -633,9 +705,27 @@ const laterHighChecks = 64
 // type=adb pm uninstall, svc power reboot, ...), the segment is High. This
 // prefers false alarms (git rm -r is High) to letting a new wrapper lower
 // High to Medium (final audit). It returns the reason, or "".
-func laterHighCommand(args []string, later laterHighRule) string {
+//
+// A later word with a space (a quoted argument: ssh host 'rm -rf /',
+// tmux new '…', foo -c '…') is read as a shell line too, and High inside is
+// High (second recheck). Commands whose arguments are names or patterns and
+// never run (man, type, whatis, apropos, locate, git grep, dpkg -l,
+// apt show) are left as they are (namesOnlyCommand).
+func laterHighCommand(name string, args []string, later laterHighRule, line lineRule) string {
+	if namesOnlyCommand(name, args) {
+		return ""
+	}
 	checks := 0
 	for i, w := range args {
+		if strings.ContainsAny(w, " \t") {
+			if checks++; checks > laterHighChecks {
+				return "命令名のような語が多すぎて判定できない"
+			}
+			if line != nil && line(w).risk == "High" {
+				return "引用符の中の命令（" + reasonName(w) + "）が High（sh -c などで実行されうる）"
+			}
+			continue
+		}
 		if strings.HasPrefix(w, "-") {
 			continue
 		}

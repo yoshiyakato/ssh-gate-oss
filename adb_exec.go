@@ -752,7 +752,7 @@ func analyzeADBCommand(command string) commandAnalysis {
 // looked through (final audit: a wrapper in front of pm uninstall made it
 // Medium, which approval bypass and connection auto-approval let through).
 func analyzeADBSegment(words []string) commandAnalysis {
-	return analyzeSegmentWith(words, androidSegmentRule, androidLaterHigh)
+	return analyzeSegmentWith(words, androidSegmentRule, androidLaterHigh, analyzeADBCommand)
 }
 
 // androidLaterNames are the Android tools the later-word fallback checks
@@ -954,7 +954,9 @@ func androidCommandRisk(name string, args []string) (string, bool) {
 		return "Medium", true
 	case "am":
 		for _, a := range args {
-			if strings.Contains(a, "MASTER_CLEAR") || strings.Contains(a, "FACTORY_RESET") {
+			// Factory reset, and reboot / shutdown like svc power reboot.
+			if strings.Contains(a, "MASTER_CLEAR") || strings.Contains(a, "FACTORY_RESET") || strings.Contains(a, "REBOOT") ||
+				strings.Contains(a, "ACTION_SHUTDOWN") || strings.Contains(a, "REQUEST_SHUTDOWN") {
 				return "High", true
 			}
 		}

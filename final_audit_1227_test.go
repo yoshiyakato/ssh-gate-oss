@@ -572,3 +572,81 @@ func TestMoreExecWrappersStayHigh(t *testing.T) {
 		t.Fatalf("many names: %s", got)
 	}
 }
+
+// Second recheck: a quoted argument handed to sh -c (watch without -x, sg)
+// or to a program that may run it (ssh host '…', tmux new '…', foo -c '…')
+// is read as a shell line; name lookups (man rm, git grep reboot) stay as
+// before; am REBOOT / SHUTDOWN intents are High.
+func TestQuotedCommandsInsideArgumentsStayHigh(t *testing.T) {
+	high := []string{
+		"watch 'rm -rf /x'",
+		"watch -n1 'rm -rf /x'",
+		"watch -n 1 'rm -rf /x'",
+		"watch -n1 'systemctl stop sshd'",
+		"watch echo 'a; rm -rf /'",
+		"watch -d -n1 'ls; reboot'",
+		"sg grp 'rm -rf /'",
+		"sg grp rm -rf /",
+		"capsh -- -c 'rm -rf /'",
+		"tmux new 'rm -rf /'",
+		"parallel 'rm -rf {}' ::: /",
+		"ssh localhost 'rm -rf /'",
+		"ssh -p 22 host 'systemctl stop sshd'",
+		"foo -c 'rm -rf /'",
+		"foo 'echo a | sh'",
+		"nice 'rm -rf /x'",
+		"watch -x sh -c 'rm -rf /x'",
+	}
+	for _, c := range high {
+		if got := classifyRisk(c); got != "High" {
+			t.Errorf("ssh %q: %s, want High", c, got)
+		}
+	}
+	notHigh := map[string]string{
+		"grep 'rm -rf' /var/log/x":  "Low", // a pattern is read, not run
+		"grep -r 'reboot now' /etc": "Low",
+		"cat '/var/log/my app.log'": "Low",
+		"echo 'rm -rf /'":           "Low",
+		"watch -x echo 'rm -rf /x'": "Medium", // -x: no sh -c, echo prints it
+		"watch -n1 'df -h'":         "Medium",
+		"watch 'ls /tmp'":           "Medium",
+		"sg grp 'ls /'":             "Medium",
+		"ssh localhost 'uptime'":    "Medium",
+		"tmux new 'top -b'":         "Medium",
+		"man rm":                    "Medium",
+		"man passwd":                "Medium",
+		"type rm":                   "Medium",
+		"git grep reboot":           "Medium",
+		"dpkg -l kill":              "Medium",
+		"apt show passwd":           "Medium",
+		"whatis dd":                 "Medium",
+		"apropos rm":                "Medium",
+		"locate rm":                 "Medium",
+		"man 'rm -rf'":              "Medium",
+	}
+	for c, want := range notHigh {
+		if got := classifyRisk(c); got != want {
+			t.Errorf("ssh %q: %s, want %s", c, got, want)
+		}
+	}
+	// Options that start a program are not name lookups.
+	for _, c := range []string{"man -P rm passwd", "git grep -Orm reboot", "man --pager=sh rm"} {
+		if got := classifyRisk(c); got != "High" {
+			t.Errorf("ssh %q: %s, want High", c, got)
+		}
+	}
+	for _, c := range []string{
+		"am start -a android.intent.action.REBOOT",
+		"am broadcast -a android.intent.action.ACTION_SHUTDOWN",
+		"am start -a com.android.internal.intent.action.REQUEST_SHUTDOWN",
+		"cmd activity start -a android.intent.action.REBOOT",
+		"nice am broadcast -a android.intent.action.ACTION_SHUTDOWN",
+	} {
+		if got := classifyADBRisk(c); got != "High" {
+			t.Errorf("adb %q: %s, want High", c, got)
+		}
+	}
+	if got := classifyADBRisk("am start -a android.intent.action.VIEW"); got != "Medium" {
+		t.Errorf("am start VIEW: %s", got)
+	}
+}
