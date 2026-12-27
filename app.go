@@ -80,6 +80,9 @@ type App struct {
 	storeErr      error
 	mcpAgents     map[string]time.Time
 	agentPolicies map[string]AgentPolicy
+	// connAutoApprovals are the connection auto-approvals (u03), guarded by
+	// a.mu; writes are serialized by policyMu like the agent grants.
+	connAutoApprovals []ConnAutoApproval
 	// agentTokens maps agent name to its per-agent token (hash only). A
 	// request authenticated with one may use that agent's approval bypass.
 	agentTokens map[string]AgentToken
@@ -248,6 +251,9 @@ type CommandRequest struct {
 	// (REQ-016). Memory only: filled from ai_session_lines at startup.
 	SessionID  string `json:"sessionId,omitempty"`
 	SessionSeq int    `json:"sessionSeq,omitempty"`
+	// RiskReasons explains Risk (u03). Derived from Command when the GUI
+	// data is built (withRiskReasons), never stored.
+	RiskReasons []string `json:"riskReasons,omitempty"`
 }
 
 // AgentPolicy is an approval-bypass grant. It only takes effect for requests
@@ -359,8 +365,10 @@ type DashboardData struct {
 	Requests      []CommandRequest `json:"requests"`
 	AgentPolicies []AgentPolicy    `json:"agentPolicies"`
 	AgentTokens   []AgentToken     `json:"agentTokens"`
-	MCP           MCPSettings      `json:"mcp"`
-	StorageError  string           `json:"storageError"`
+	// ConnAutoApprovals are the active connection auto-approvals (u03).
+	ConnAutoApprovals []ConnAutoApproval `json:"connAutoApprovals"`
+	MCP               MCPSettings        `json:"mcp"`
+	StorageError      string             `json:"storageError"`
 	// KeychainPending is how many passwords are still stored in SQLite
 	// because the keychain was unavailable at startup (retried next start).
 	KeychainPending int              `json:"keychainPending"`
@@ -451,6 +459,9 @@ type ActionResult struct {
 	// bypass" asked for: granted, inactive (granted, but the agent has no
 	// token yet) or failed (not saved). Empty when none was asked for.
 	Bypass string `json:"bypass,omitempty"`
+	// AutoApproval is what happened to the connection auto-approval an
+	// "approve and auto-approve" asked for (u03): granted or failed.
+	AutoApproval string `json:"autoApproval,omitempty"`
 }
 
 type commandResult struct {
@@ -578,6 +589,11 @@ func NewApp() *App {
 			app.agentTokens[token.AgentName] = token
 		}
 		app.markAgentTokensSynced(store)
+		grants, err := store.loadActiveConnAutoApprovals(app.clock())
+		if err != nil {
+			log.Printf("load auto-approvals from sqlite: %v", err)
+		}
+		app.connAutoApprovals = grants
 	}
 	// Pending rows written before expires_at existed get a full lifetime from
 	// now, instead of expiring the moment the update is installed.
@@ -762,14 +778,15 @@ func (a *App) effectiveTokenLocked() string {
 func (a *App) GetInitialData() DashboardData {
 	a.mu.RLock()
 	data := DashboardData{
-		Connections:     publicConnections(a.conns),
-		Requests:        cloneRequests(a.requests),
-		AgentPolicies:   a.agentPoliciesViewLocked(),
-		AgentTokens:     a.agentTokensViewLocked(),
-		MCP:             a.mcpSnapshotLocked(),
-		StorageError:    a.storageError,
-		KeychainPending: a.keychainPending,
-		Version:         appVersion,
+		Connections:       publicConnections(a.conns),
+		Requests:          withRiskReasons(cloneRequests(a.requests)),
+		AgentPolicies:     a.agentPoliciesViewLocked(),
+		ConnAutoApprovals: a.connAutoApprovalsViewLocked(),
+		AgentTokens:       a.agentTokensViewLocked(),
+		MCP:               a.mcpSnapshotLocked(),
+		StorageError:      a.storageError,
+		KeychainPending:   a.keychainPending,
+		Version:           appVersion,
 	}
 	a.mu.RUnlock()
 	snapshot := a.sessionsSnapshot()
@@ -2649,6 +2666,24 @@ func cloneConnections(in []Connection) []Connection {
 		out[i].Tags = append([]string{}, out[i].Tags...)
 	}
 	return out
+}
+
+// withRiskReasons fills RiskReasons of copies handed to the GUI (u03).
+func withRiskReasons(reqs []CommandRequest) []CommandRequest {
+	for i := range reqs {
+		reqs[i].RiskReasons = requestRiskReasons(reqs[i])
+	}
+	return reqs
+}
+
+// requestRiskReasons explains a request's risk. A line of an AI session is
+// classified without the u03 quote rule (classifySessionLine).
+func requestRiskReasons(req CommandRequest) []string {
+	reasons := analyzeCommandWith(req.Command, req.SessionID == "").reasons
+	if reasons == nil {
+		reasons = []string{}
+	}
+	return reasons
 }
 
 func cloneRequests(in []CommandRequest) []CommandRequest {

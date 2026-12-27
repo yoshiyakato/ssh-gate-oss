@@ -296,23 +296,46 @@ func (a *App) GetApprovalTarget(id string) ApprovalTarget {
 const targetUnknownMessage = "要求時の実行先（ユーザー@ホスト:ポート）が記録されていない古い要求のため承認できません。拒否して、エージェントに再度依頼させてください"
 
 func (a *App) ApproveCommand(id string, command string) ActionResult {
-	return a.approve(id, command, false, false)
+	return a.approve(id, command, approveOptions{})
 }
 
 // ApproveCommandConfirmed approves a human-edited command whose risk is
 // higher than the requested one, after the user confirmed it.
 func (a *App) ApproveCommandConfirmed(id string, command string) ActionResult {
-	return a.approve(id, command, true, false)
+	return a.approve(id, command, approveOptions{allowRiskIncrease: true})
 }
 
 func (a *App) ApproveCommandAndBypassAgent(id string, command string) ActionResult {
-	return a.approve(id, command, false, true)
+	return a.approve(id, command, approveOptions{grantBypass: true})
 }
 
-func (a *App) approve(id string, command string, allowRiskIncrease bool, grantBypass bool) ActionResult {
+// ApproveCommandWithAutoApproval approves and runs the request, then lets
+// commands on the same connection (same user@host:port) whose risk is at most
+// this command's (never High) run without approval for hours (8, 24 or 168)
+// (u03, conn_auto_approval.go).
+func (a *App) ApproveCommandWithAutoApproval(id string, command string, hours int) ActionResult {
+	return a.approve(id, command, approveOptions{autoHours: hours})
+}
+
+// approveOptions are the variants of an approval: a confirmed risk
+// increase, an agent bypass grant, or a connection auto-approval (u03).
+type approveOptions struct {
+	allowRiskIncrease bool
+	grantBypass       bool
+	autoHours         int
+}
+
+func (a *App) approve(id string, command string, opts approveOptions) ActionResult {
+	allowRiskIncrease, grantBypass := opts.allowRiskIncrease, opts.grantBypass
 	id = strings.TrimSpace(id)
 	command = strings.TrimSpace(command)
+	if opts.autoHours != 0 && !validAutoApprovalHours(opts.autoHours) {
+		return ActionResult{OK: false, Code: "invalid", Pending: true, Message: "自動通過の期間は 8・24・168 時間のどれかを選んでください"}
+	}
 	if link, ok := a.aiLineLink(id); ok { // REQ-016: a line of an AI session (§3.6)
+		if opts.autoHours != 0 {
+			return ActionResult{OK: false, Code: "auto_unsupported", Pending: true, Message: "AI セッションの行には自動通過を設定できません。通常の承認を使ってください"}
+		}
 		return a.approveAISessionLine(id, command, grantBypass, link)
 	}
 	req, ok := a.findRequest(id)
@@ -354,6 +377,14 @@ func (a *App) approve(id string, command string, allowRiskIncrease bool, grantBy
 	}
 	if connOK && req.TargetFP == "" {
 		return ActionResult{OK: false, Code: "target_unknown", Message: targetUnknownMessage}
+	}
+	if opts.autoHours != 0 {
+		if !connOK {
+			return ActionResult{OK: false, Code: "not_found", Pending: true, Message: "対象ホストが接続先一覧にないため自動通過を設定できません"}
+		}
+		if refused, ok := a.autoApprovalRefusal(conn, approvedRisk); ok {
+			return refused
+		}
 	}
 	agentName := strings.TrimSpace(req.RequestedBy)
 	if grantBypass {
@@ -421,10 +452,24 @@ func (a *App) approve(id string, command string, allowRiskIncrease bool, grantBy
 			bypassNote, bypassState = "（承認省略の保存に失敗: "+result.Message+"）", "failed"
 		}
 	}
+	autoState := ""
+	if opts.autoHours != 0 {
+		// Granted once the request has left pending (approved by the human),
+		// whatever the run's outcome, like the agent bypass above.
+		grant, err := a.grantConnAutoApproval(running, conn, approvedRisk, opts.autoHours)
+		if err != nil {
+			bypassNote += "（自動通過の保存に失敗: " + err.Error() + "）"
+			autoState = "failed"
+		} else {
+			bypassNote += fmt.Sprintf("、%s で %s 以下の命令を %s まで自動で通します", conn.Name, grant.MaxRisk, grant.ExpiresAt)
+			autoState = "granted"
+		}
+	}
 	// done attaches the bypass outcome so the UI can say it even when it
 	// shows its own text for the code.
 	done := func(r ActionResult) ActionResult {
 		r.Bypass = bypassState
+		r.AutoApproval = autoState
 		return r
 	}
 
@@ -979,6 +1024,7 @@ func (a *App) expireAgentPolicies() {
 func (a *App) expireOverdue() {
 	a.expirePendingRequests()
 	a.expireAgentPolicies()
+	a.pruneConnAutoApprovals()
 }
 
 // runExpirySweeper expires requests and grants until ctx is cancelled.

@@ -378,12 +378,14 @@ var sessionFuncDef = regexp.MustCompile(`(^|[;&|(){}\s])[A-Za-z_][A-Za-z0-9_.:-]
 // itself (standalone cd, and export/unset of safe names), which are Low.
 func classifySessionLine(line string, st sessionRiskState) sessionLineClass {
 	line = strings.TrimSpace(line)
-	base := analyzeCommand(line)
+	// Quotes stay High in a session line (u03 only reads them for
+	// execute_command): the session shell's quoting is not checked here.
+	base := analyzeCommandWith(line, false)
 	c := sessionLineClass{
 		Risk:         base.risk,
 		BaseRisk:     base.risk,
 		Effect:       lineEffectNone,
-		UsesSudo:     commandUsesSudo(line),
+		UsesSudo:     base.usesSudo || base.risk == "High",
 		CwdPersisted: true,
 	}
 	c.addReason("base:" + base.risk)

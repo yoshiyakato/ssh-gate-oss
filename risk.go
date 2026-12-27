@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -20,14 +22,47 @@ var harmlessRedirects = map[string]bool{
 	"2>/dev/null": true, ">/dev/null": true, "1>/dev/null": true, "2>&1": true,
 }
 
-// commandAnalysis is the parsed view of a command line.
+// commandAnalysis is the parsed view of a command line. reasons says, in
+// Japanese for the approval screen and the agent (risk_reasons), why the line
+// got its risk.
 type commandAnalysis struct {
 	risk     string
 	usesSudo bool
+	reasons  []string
+}
+
+// note records a reason once.
+func (c *commandAnalysis) note(reason string) {
+	if reason != "" && !slices.Contains(c.reasons, reason) {
+		c.reasons = append(c.reasons, reason)
+	}
+}
+
+// merge raises c to seg's risk and takes its reasons.
+func (c *commandAnalysis) merge(seg commandAnalysis) {
+	if seg.usesSudo {
+		c.usesSudo = true
+	}
+	if riskRank[seg.risk] > riskRank[c.risk] {
+		c.risk = seg.risk
+	}
+	for _, r := range seg.reasons {
+		c.note(r)
+	}
+}
+
+func highAnalysis(reason string) commandAnalysis {
+	return commandAnalysis{risk: "High", usesSudo: true, reasons: []string{reason}}
 }
 
 func classifyRisk(command string) string {
 	return analyzeCommand(command).risk
+}
+
+// riskReasons explains classifyRisk(command) (u03): the execute_command
+// answer, get_request_status and the approval screen show it.
+func riskReasons(command string) []string {
+	return analyzeCommand(command).reasons
 }
 
 // commandUsesSudo reports whether the command elevates privileges. A command
@@ -37,22 +72,118 @@ func commandUsesSudo(command string) bool {
 	return a.usesSudo || a.risk == "High"
 }
 
+// analyzeCommand classifies a command line sent with execute_command. Simple
+// single-quoted arguments are read as their literal value (u03).
 func analyzeCommand(command string) commandAnalysis {
+	return analyzeCommandWith(command, true)
+}
+
+// analyzeCommandWith is analyzeCommand; with allowQuotes=false any quote is
+// High as before u03 (AI session lines keep that rule, phase7 §3.2).
+func analyzeCommandWith(command string, allowQuotes bool) commandAnalysis {
 	command = strings.TrimSpace(command)
-	if command == "" || opaqueCommand(command) {
-		return commandAnalysis{risk: "High", usesSudo: true}
+	if command == "" {
+		return highAnalysis("空のコマンド")
+	}
+	masked, quoted := command, []string(nil)
+	if allowQuotes && strings.ContainsRune(command, '\'') {
+		var why string
+		masked, quoted, why = maskSingleQuotes(command)
+		if why != "" {
+			return highAnalysis(why)
+		}
+	}
+	if why := opaqueReason(masked); why != "" {
+		return highAnalysis(why)
 	}
 	result := commandAnalysis{risk: "Low"}
-	for _, segment := range splitSegments(command) {
-		seg := analyzeSegment(segment)
-		if seg.usesSudo {
-			result.usesSudo = true
+	for _, segment := range splitSegments(masked) {
+		if len(quoted) > 0 && len(segment) > 0 && strings.Contains(segment[0], quoteMarkerPrefix) {
+			// 'rm' or FOO='x' in command position: the classifier does not
+			// guess what a quoted command name or assignment does.
+			return highAnalysis("命令名・代入が引用符で囲まれている")
 		}
-		if riskRank[seg.risk] > riskRank[result.risk] {
-			result.risk = seg.risk
-		}
+		result.merge(analyzeSegment(unmaskWords(segment, quoted)))
+	}
+	if len(quoted) > 0 {
+		result.note("単一引用符の引数は中身を文字どおりの値として判定")
 	}
 	return result
+}
+
+// quoteMarkerPrefix starts the placeholder that stands in for a quoted span
+// while the line is checked and split; a line that already contains it is
+// High, so a placeholder can never come from the agent.
+const quoteMarkerPrefix = "__sshgateq"
+
+func quoteMarker(i int) string {
+	return fmt.Sprintf("%s%d__", quoteMarkerPrefix, i)
+}
+
+// maskSingleQuotes replaces each '...' span with a placeholder and returns
+// the spans' contents. A span is accepted only when it means the same in
+// every common shell (sh, bash, zsh, fish, csh): no backslash (fish unescapes
+// it inside single quotes), no ! (csh history), no control or invisible
+// character and not empty. why is the reason a line is refused (High).
+func maskSingleQuotes(command string) (masked string, quoted []string, why string) {
+	if strings.Contains(command, quoteMarkerPrefix) {
+		return "", nil, "予約された文字列 " + quoteMarkerPrefix + " を含む"
+	}
+	var b strings.Builder
+	rest := command
+	for {
+		open := strings.IndexByte(rest, '\'')
+		if open < 0 {
+			b.WriteString(rest)
+			break
+		}
+		closing := strings.IndexByte(rest[open+1:], '\'')
+		if closing < 0 {
+			return "", nil, "閉じていない単一引用符"
+		}
+		content := rest[open+1 : open+1+closing]
+		if content == "" {
+			return "", nil, "空の単一引用符"
+		}
+		for _, r := range content {
+			if !quotedRuneOK(r) {
+				return "", nil, fmt.Sprintf("単一引用符の中に使えない文字（%U）", r)
+			}
+		}
+		b.WriteString(rest[:open])
+		b.WriteString(quoteMarker(len(quoted)))
+		quoted = append(quoted, content)
+		rest = rest[open+1+closing+1:]
+	}
+	return b.String(), quoted, ""
+}
+
+// quotedRuneOK is what may appear inside an accepted single-quoted span:
+// printable ASCII (space included) except \ and !, and the non-ASCII
+// characters opaqueReason accepts outside quotes.
+func quotedRuneOK(r rune) bool {
+	if r <= unicode.MaxASCII {
+		return r >= 0x20 && r < 0x7f && r != '\\' && r != '!'
+	}
+	return unicode.IsPrint(r) && !unicode.Is(unicode.Cf, r) && !unicode.IsSpace(r) && !invisibleRune(r)
+}
+
+// unmaskWords puts the quoted contents back into the words of a segment.
+func unmaskWords(words []string, quoted []string) []string {
+	if len(quoted) == 0 {
+		return words
+	}
+	out := make([]string, len(words))
+	for i, w := range words {
+		for j := len(quoted) - 1; j >= 0; j-- {
+			// Highest index first: __sshgateq1__ is not a prefix of
+			// __sshgateq10__ (the trailing __ ends each marker), but this
+			// keeps the replacement order obvious.
+			w = strings.ReplaceAll(w, quoteMarker(j), quoted[j])
+		}
+		out[i] = w
+	}
+	return out
 }
 
 // opaqueCommand reports characters whose meaning depends on shell parsing the
@@ -60,6 +191,12 @@ func analyzeCommand(command string) commandAnalysis {
 // Japanese search word) are fine; control, format and non-space whitespace
 // characters are not.
 func opaqueCommand(command string) bool {
+	return opaqueReason(command) != ""
+}
+
+// opaqueReason is opaqueCommand with the reason (empty when the line can be
+// read).
+func opaqueReason(command string) string {
 	for _, field := range strings.Fields(command) {
 		if harmlessRedirects[field] {
 			continue
@@ -67,16 +204,16 @@ func opaqueCommand(command string) bool {
 		for _, r := range field {
 			if r > unicode.MaxASCII {
 				if !unicode.IsPrint(r) || unicode.Is(unicode.Cf, r) || unicode.IsSpace(r) || invisibleRune(r) {
-					return true
+					return fmt.Sprintf("見えない文字・制御文字（%U）を含む", r)
 				}
 				continue
 			}
 			if r < 0x20 || r == 0x7f {
-				return true
+				return fmt.Sprintf("制御文字（%U）を含む", r)
 			}
 			switch r {
 			case '\'', '"', '\\', '$', '`', '(', ')', '{', '}', '<', '>', '!', '#':
-				return true
+				return fmt.Sprintf("シェルが解釈する記号 %c を含む（引用符・変数展開・リダイレクト等は読み取れない）", r)
 			}
 		}
 	}
@@ -84,13 +221,16 @@ func opaqueCommand(command string) bool {
 	// would start new commands the splitter does not see.
 	for _, r := range command {
 		if unicode.IsSpace(r) && r != ' ' && r != '\t' {
-			return true
+			return fmt.Sprintf("改行など空白以外の区切り（%U）を含む", r)
 		}
 	}
 	// A lone & runs a command in the background, which also separates
 	// commands; && is handled by splitSegments.
 	stripped := strings.ReplaceAll(strings.ReplaceAll(command, "&&", ""), "2>&1", "")
-	return strings.Contains(stripped, "&")
+	if strings.Contains(stripped, "&") {
+		return "& によるバックグラウンド実行を含む"
+	}
+	return ""
 }
 
 // invisibleRune reports characters that unicode.IsPrint accepts but that draw
@@ -263,17 +403,18 @@ var interpreters = map[string]bool{
 
 func analyzeSegment(words []string) commandAnalysis {
 	result := commandAnalysis{risk: "Low"}
-	raise := func(risk string) {
+	raise := func(risk string, reason string) {
 		if riskRank[risk] > riskRank[result.risk] {
 			result.risk = risk
 		}
+		result.note(reason)
 	}
 	if len(words) == 0 {
 		return result
 	}
 	// Leading VAR=value assignments change the command's environment.
 	for len(words) > 0 && isAssignment(words[0]) {
-		raise("Medium")
+		raise("Medium", "環境変数を設定して実行（VAR=…）")
 		words = words[1:]
 	}
 	// Peel wrappers: sudo, env, xargs and the like run the next command.
@@ -283,14 +424,16 @@ func analyzeSegment(words []string) commandAnalysis {
 		if !ok {
 			break
 		}
+		// Running something through a wrapper is never Low on its own.
 		if name == "sudo" || name == "doas" {
 			result.usesSudo = true
+			raise("Medium", name+" で権限を上げて実行")
+		} else {
+			raise("Medium", name+" 経由で実行")
 		}
-		// Running something through a wrapper is never Low on its own.
-		raise("Medium")
 		words, ok = peelWrapperOptions(name, opts, words[1:])
 		if !ok {
-			return commandAnalysis{risk: "High", usesSudo: true}
+			return highAnalysis(name + " のオプションを読み取れない（シェル起動・ファイル編集・未知のオプション）")
 		}
 	}
 	if len(words) == 0 {
@@ -299,21 +442,32 @@ func analyzeSegment(words []string) commandAnalysis {
 	name := words[0]
 	if strings.ContainsAny(name, "*?[]") {
 		// A glob in command position lets the shell pick the program.
-		return commandAnalysis{risk: "High", usesSudo: true}
+		return highAnalysis("命令名にワイルドカードを含む")
 	}
 	base := path.Base(name)
 	args := words[1:]
+	shown := reasonName(base)
 	switch {
 	case interpreters[base]:
-		raise("High")
+		raise("High", shown+" は任意のコードを実行できる")
 	case destructiveCommand(base, args):
-		raise("High")
+		raise("High", shown+" は削除・停止など元に戻せない変更を伴う")
 	case readOnlyCommand(base, args):
 		// stays at the level the wrappers set
+		result.note(shown + " は読み取り専用（許可一覧）")
 	default:
-		raise("Medium")
+		raise("Medium", shown+" は読み取り専用の許可一覧にない（またはこの使い方は書き込みを伴う）")
 	}
 	return result
+}
+
+// reasonName bounds a command name quoted in a reason.
+func reasonName(name string) string {
+	const max = 40
+	if r := []rune(name); len(r) > max {
+		return string(r[:max]) + "…"
+	}
+	return name
 }
 
 // isAssignment reports a shell assignment prefix, NAME=value or NAME+=value

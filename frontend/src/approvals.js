@@ -1,7 +1,10 @@
 // Approval queue, approval detail and command history (the 'commands' page),
 // split out of main.js. Phase 3 adds the resolved execution target
 // (GetApprovalTarget), the per-code handling of approval results and the
-// approval-bypass confirmation; phase 4 adds the serverFilter view.
+// approval-bypass confirmation; phase 4 adds the serverFilter view. u03 adds
+// the risk reasons and the connection auto-approval (approve and let the same
+// connection's commands up to this risk run for 8 hours / 24 hours / 7 days,
+// listed and revocable on this page; docs/spec/phase9-ux.md).
 //
 // Contract with main.js (phase2-contract §2.1/§2.2):
 // - Only model.js and dialog.js are imported; everything else comes through ctx.
@@ -27,6 +30,30 @@ import {
 
 import { askConfirm } from './dialog.js';
 import { requestStateLabelKey } from './model.js';
+
+// The u03 methods (ApproveCommandWithAutoApproval, RevokeConnAutoApproval,
+// RevokeAllConnAutoApprovals) are reached through window.go.main.App (the
+// Wails bindings, or headless-shim.js on the Web) like aisessions.js does,
+// so a build or test without regenerated bindings still loads this module.
+let autoApi = null;
+
+export function setApprovalsAutoApi(api) {
+  autoApi = api;
+}
+
+function autoBackend() {
+  return autoApi ?? globalThis.window?.go?.main?.App ?? {};
+}
+
+async function callAuto(name, ...args) {
+  const fn = autoBackend()[name];
+  if (typeof fn !== 'function') return { ok: false, message: `${name} is not available` };
+  return fn(...args);
+}
+
+// AUTO_APPROVAL_HOURS are the choices of the approval screen (the backend
+// accepts only these).
+export const AUTO_APPROVAL_HOURS = Object.freeze([8, 24, 168]);
 
 // Strings already in BASE_I18N (cmd.*, hist.*, common.*) are reused as they
 // are; everything new is under `appr.`.
@@ -83,6 +110,36 @@ export const APPROVALS_I18N = {
     'appr.hidden.warning': 'このコマンドには、見えない文字・表示順を入れ替える文字・ASCII以外の記号が含まれています。画面の見た目と実際に実行される内容が違う可能性があります。該当する文字を <U+XXXX> で示しています',
     'appr.hidden.fieldWarning': '要求元または理由に見えない文字などが含まれています（<U+XXXX> で表示）',
     'appr.hidden.preview': '実際の文字（見えない文字を表示）',
+    'appr.riskReasons': 'リスクの理由',
+    'appr.auto.label': '承認後の自動通過',
+    'appr.auto.none': '自動通過なし（今回だけ承認）',
+    'appr.auto.option': 'この接続先の {risk} 以下の命令を {duration} 自動で通す',
+    'appr.auto.highDisabled': 'High のコマンドは自動通過にできません（毎回の承認が必要です）',
+    'appr.auto.sessionDisabled': 'AI セッションの行には自動通過を設定できません',
+    'appr.auto.h8': '8時間',
+    'appr.auto.h24': '24時間',
+    'appr.auto.h168': '7日間',
+    'appr.auto.confirm': '承認して実行し、このあと {duration}、接続先 {conn}（{fp}）で risk {risk} 以下のコマンドを承認なしで自動で通します。\n\n・対象はこの接続先だけです（ユーザー@ホスト:ポートが変わると止まります）\n・High は常に毎回承認が必要です\n・どのエージェントからの要求にも効きます\n・設定の承認必須ルール（sudo・本番・書き込み）に当たるコマンドは、引き続き承認が必要です\n・自動で通したコマンドも履歴（監査記録）に「auto:」付きで残ります\n・この画面の「自動通過中」からいつでもすぐ取り消せます',
+    'appr.auto.ask': 'よろしいですか？',
+    'appr.auto.okLabel': '承認して自動通過を設定',
+    'appr.autoResult.granted': 'この接続先の自動通過を設定しました',
+    'appr.autoResult.failed': '自動通過を保存できませんでした（今回の承認・実行は行いました）',
+    'appr.autoRiskIncreased': '修正でリスクが上がったため、自動通過つきでは承認できません。修正したコマンドは残しています。内容を確認して「承認して実行」を使ってください',
+    'appr.code.auto_high': 'High のコマンドは自動通過にできません。通常の承認を使ってください',
+    'appr.code.auto_rule': '設定の承認必須ルールにより、この自動通過は効きません（Medium は「書き込み系は承認必須」、本番タグは「本番は承認必須」）',
+    'appr.code.auto_unsupported': 'AI セッションの行には自動通過を設定できません',
+    'appr.autoList.title': '自動通過中',
+    'appr.autoList.subtitle': '承認画面で設定した、接続先ごとの自動通過です。High は対象外です。取り消すとすぐに承認待ちに戻ります',
+    'appr.autoList.conn': '接続先',
+    'appr.autoList.scope': '範囲',
+    'appr.autoList.scopeValue': 'risk {risk} 以下',
+    'appr.autoList.until': '期限',
+    'appr.autoList.uses': '自動で通した数',
+    'appr.autoList.source': '元の要求',
+    'appr.autoList.revoke': '取り消す',
+    'appr.autoList.revokeAll': 'すべて取り消す',
+    'appr.autoList.revokeAllConfirm': '自動通過をすべて取り消します。以後のコマンドはまた 1 件ずつ承認が必要になります。よろしいですか？',
+    'appr.autoBadge': '自動通過中（{risk} 以下・{time} まで）',
   },
   en: {
     'appr.target.title': 'Execution target',
@@ -136,11 +193,41 @@ export const APPROVALS_I18N = {
     'appr.hidden.warning': 'This command contains invisible characters, characters that reorder the display, or symbols outside ASCII. What you see may not be what runs. Those characters are shown as <U+XXXX>',
     'appr.hidden.fieldWarning': 'The agent name or the reason contains invisible or unusual characters (shown as <U+XXXX>)',
     'appr.hidden.preview': 'Actual characters (invisible ones shown)',
+    'appr.riskReasons': 'Why this risk',
+    'appr.auto.label': 'After approval',
+    'appr.auto.none': 'No auto-approval (approve this one only)',
+    'appr.auto.option': 'Auto-approve commands up to {risk} on this connection for {duration}',
+    'appr.auto.highDisabled': 'High commands cannot be auto-approved (each needs approval)',
+    'appr.auto.sessionDisabled': 'Auto-approval is not available for AI session lines',
+    'appr.auto.h8': '8 hours',
+    'appr.auto.h24': '24 hours',
+    'appr.auto.h168': '7 days',
+    'appr.auto.confirm': 'Approve and run this command, then for {duration} run commands with risk up to {risk} on {conn} ({fp}) without asking.\n\n- Only this connection (stops if its user@host:port changes)\n- High always needs approval\n- Applies to requests from any agent\n- Commands matched by the approval rules in settings (sudo, production, write) still need approval\n- Auto-approved commands stay in the history (audit record) marked “auto:”\n- Revoke it any time under “Auto-approvals” on this page',
+    'appr.auto.ask': 'Continue?',
+    'appr.auto.okLabel': 'Approve and auto-approve',
+    'appr.autoResult.granted': 'Auto-approval was set for this connection',
+    'appr.autoResult.failed': 'The auto-approval could not be saved (this command was approved and run)',
+    'appr.autoRiskIncreased': 'The edit raised the risk, so it cannot be approved with auto-approval. Your edit is kept; review it and use “Approve & Execute”',
+    'appr.code.auto_high': 'High commands cannot be auto-approved. Approve it normally',
+    'appr.code.auto_rule': 'An approval rule in settings would stop this auto-approval (write operations for Medium, production tags)',
+    'appr.code.auto_unsupported': 'Auto-approval is not available for AI session lines',
+    'appr.autoList.title': 'Auto-approvals',
+    'appr.autoList.subtitle': 'Per-connection auto-approvals set on the approval screen. High is never included. Revoking takes effect at once',
+    'appr.autoList.conn': 'Connection',
+    'appr.autoList.scope': 'Scope',
+    'appr.autoList.scopeValue': 'risk up to {risk}',
+    'appr.autoList.until': 'Until',
+    'appr.autoList.uses': 'Auto-approved',
+    'appr.autoList.source': 'Approved request',
+    'appr.autoList.revoke': 'Revoke',
+    'appr.autoList.revokeAll': 'Revoke all',
+    'appr.autoList.revokeAllConfirm': 'Revoke every auto-approval? Commands will need approval one by one again.',
+    'appr.autoBadge': 'Auto-approving (up to {risk}, until {time})',
   },
 };
 
 // The ActionResult codes approve can return (approval.go).
-export const APPROVAL_CODES = Object.freeze(['not_pending', 'expired', 'risk_increased', 'bearer_required', 'target_changed', 'target_unknown', 'shutting_down', 'serial_not_supported', 'canceled', 'storage']);
+export const APPROVAL_CODES = Object.freeze(['not_pending', 'expired', 'risk_increased', 'bearer_required', 'target_changed', 'target_unknown', 'shutting_down', 'serial_not_supported', 'canceled', 'storage', 'auto_high', 'auto_rule', 'auto_unsupported']);
 
 export function createApprovalsState() {
   return {
@@ -285,14 +372,20 @@ export function approvalResultMessage(result, t, fallback) {
     const base = String(fallback(result) ?? '');
     if (base === message) return message;
     // Localized: the backend's bypass note was part of the replaced text.
+    const notes = [];
     const bypass = result?.bypass;
-    if (bypass === 'granted' || bypass === 'inactive' || bypass === 'failed') return `${base} / ${t(`appr.bypassResult.${bypass}`)}`;
-    return base;
+    if (bypass === 'granted' || bypass === 'inactive' || bypass === 'failed') notes.push(t(`appr.bypassResult.${bypass}`));
+    const auto = result?.autoApproval;
+    if (auto === 'granted' || auto === 'failed') notes.push(t(`appr.autoResult.${auto}`));
+    return [base, ...notes].join(' / ');
   }
   const parts = [t(`appr.code.${result.code}`)];
   if (result.pending && result.code !== 'bearer_required') parts.push(t('appr.stillPending'));
   if (result.bypass === 'granted' || result.bypass === 'inactive' || result.bypass === 'failed') {
     parts.push(t(`appr.bypassResult.${result.bypass}`));
+  }
+  if (result.autoApproval === 'granted' || result.autoApproval === 'failed') {
+    parts.push(t(`appr.autoResult.${result.autoApproval}`));
   }
   const message = String(result.message ?? '').trim();
   if ((result.code === 'storage' || result.bypass === 'failed') && message) parts.push(`(${message})`);
@@ -385,6 +478,43 @@ export function bypassConfirmText(state, request, t) {
   return parts.join('\n\n');
 }
 
+export function autoDurationLabel(hours, t) {
+  return AUTO_APPROVAL_HOURS.includes(Number(hours)) ? t(`appr.auto.h${Number(hours)}`) : `${hours}h`;
+}
+
+// autoApprovalAvailability says whether the approval screen offers the
+// connection auto-approval for request (the backend checks again).
+export function autoApprovalAvailability(request) {
+  if (request?.sessionId) return { allowed: false, reasonKey: 'appr.auto.sessionDisabled' };
+  if (request?.risk === 'High' || !['Low', 'Medium'].includes(request?.risk)) return { allowed: false, reasonKey: 'appr.auto.highDisabled' };
+  return { allowed: true, reasonKey: '' };
+}
+
+// activeAutoApprovals is the list from GetInitialData, active ones only.
+export function activeAutoApprovals(state) {
+  return (state.data?.connAutoApprovals ?? []).filter((grant) => grant && grant.active !== false);
+}
+
+// autoApprovalForRequest is the active grant on the request's connection,
+// if any (shown next to the risk so the approver knows).
+export function autoApprovalForRequest(state, request) {
+  const connId = text(request?.connectionId);
+  if (!connId) return null;
+  return activeAutoApprovals(state).find((grant) => grant.connectionId === connId) ?? null;
+}
+
+export function autoConfirmText(request, target, hours, t) {
+  return [
+    t('appr.auto.confirm', {
+      duration: autoDurationLabel(hours, t),
+      conn: target?.name || request?.host || '-',
+      fp: target?.currentFp || request?.targetFp || '-',
+      risk: request?.risk ?? '',
+    }),
+    t('appr.auto.ask'),
+  ].join('\n\n');
+}
+
 // --------------------------------------------------------------- DOM helpers
 
 function el(tag, attrs = {}, ...children) {
@@ -457,7 +587,9 @@ export function renderCommandsPage(root, ctx, view) {
         ? historyTable(model.history, selectedId, model.unknownIds, t)
         : emptyBlock(model.filter ? t('appr.historyEmptyFiltered', { name: model.filterName }) : t('cmd.historyEmpty'))));
 
+  const autoCard = autoListCard(state, t);
   const page = el('div', { class: 'row g-3' },
+    autoCard ? el('div', { class: 'col-12' }, autoCard) : null,
     el('div', { class: 'col-12 col-xl-4' }, queueCard),
     el('div', { class: 'col-12 col-xl-8' }, selected ? commandDetail(selected, ctx) : emptyCommandDetail(t)),
     el('div', { class: 'col-12' }, historyCard));
@@ -490,7 +622,10 @@ export function requestRow(request, selectedId, { unknown = false, t }) {
         unknown ? unknownBadge(t) : null,
         markedText(`${request.host || '-'} / ${request.requestedBy || t('cmd.unknownAgent')} / ${formatTimestamp(request.requestedAt)}`))),
     statusBadge(request.status, t)),
-  el('code', { class: 'd-block mt-2 small text-truncate', dir: 'ltr', style: LTR_STYLE }, markedPreview(request.command)));
+  el('code', { class: 'd-block mt-2 small text-truncate', dir: 'ltr', style: LTR_STYLE }, markedPreview(request.command)),
+  request.status === 'pending' && request.riskReasons?.length
+    ? el('small', { class: 'd-block text-truncate request-risk-reason' }, markedText(`risk ${request.risk ?? ''}: ${request.riskReasons[0]}`))
+    : null);
 }
 
 export function historyTable(requests, selectedId, unknownIds, t) {
@@ -535,6 +670,76 @@ function metaLine(selected, t) {
     markedText(`${selected.host || '-'} · ${formatTimestamp(selected.requestedAt)} · `),
     el('span', { class: high ? 'text-danger fw-bold approval-risk-high' : '', text: `risk ${selected.risk ?? ''}` }),
     markedText(tail));
+}
+
+// riskReasonsBlock lists why the request got its risk (u03). The reasons
+// quote command names, so they go in as text only.
+export function riskReasonsBlock(selected, t) {
+  const reasons = Array.isArray(selected?.riskReasons) ? selected.riskReasons : [];
+  if (!reasons.length) return null;
+  return el('div', { class: 'mb-3 approval-risk-reasons' },
+    el('div', { class: 'small fw-bold', text: t('appr.riskReasons') }),
+    el('ul', { class: 'small mb-0' }, reasons.map((reason) => el('li', {}, markedText(reason)))));
+}
+
+function autoBadge(state, selected, t) {
+  const grant = autoApprovalForRequest(state, selected);
+  if (!grant) return null;
+  return el('div', { class: 'small text-info-emphasis mb-2 approval-auto-active', text: t('appr.autoBadge', { risk: grant.maxRisk, time: formatTimestamp(grant.expiresAt) }) });
+}
+
+// autoSelect is the "after approval" choice of the approval form.
+function autoSelect(selected, t) {
+  const availability = autoApprovalAvailability(selected);
+  const options = [el('option', { value: '', text: t('appr.auto.none') })];
+  if (availability.allowed) {
+    for (const hours of AUTO_APPROVAL_HOURS) {
+      options.push(el('option', { value: String(hours), text: t('appr.auto.option', { risk: selected.risk, duration: autoDurationLabel(hours, t) }) }));
+    }
+  }
+  return el('select', {
+    class: 'form-select form-select-sm w-auto approval-auto-hours',
+    id: 'approval-auto-hours',
+    'aria-label': t('appr.auto.label'),
+    title: availability.allowed ? t('appr.auto.label') : t(availability.reasonKey),
+    dataset: { requestId: selected.id },
+    disabled: !availability.allowed,
+  }, options);
+}
+
+// autoListCard is the list of active auto-approvals with revoke buttons.
+export function autoListCard(state, t) {
+  const grants = activeAutoApprovals(state);
+  if (!grants.length) return null;
+  const head = el('thead', {}, el('tr', {},
+    el('th', { text: t('appr.autoList.conn') }),
+    el('th', { text: t('appr.autoList.scope') }),
+    el('th', { text: t('appr.autoList.until') }),
+    el('th', { text: t('appr.autoList.uses') }),
+    el('th', { text: t('appr.autoList.source') }),
+    el('th', { class: 'text-end', text: '' })));
+  const body = el('tbody', {}, grants.map((grant) => el('tr', { dataset: { autoApprovalRow: grant.id } },
+    el('td', {}, markedText(grant.connName || '-'), el('br'), el('small', { class: 'text-secondary' }, markedText(grant.targetFp || ''))),
+    el('td', { text: t('appr.autoList.scopeValue', { risk: grant.maxRisk }) }),
+    el('td', { class: 'text-nowrap', text: `${formatTimestamp(grant.expiresAt)} (${autoDurationLabel(grant.hours, t)})` }),
+    el('td', { text: String(grant.useCount ?? 0) }),
+    el('td', {}, el('small', {}, markedText(`${grant.sourceRequestId || '-'} / ${grant.requestedBy || '-'}`))),
+    el('td', { class: 'text-end' },
+      el('button', {
+        class: 'btn btn-outline-danger btn-sm',
+        type: 'button',
+        dataset: { action: 'revoke-auto-approval', autoApprovalId: grant.id },
+        text: t('appr.autoList.revoke'),
+      })))));
+  return el('div', { class: 'card card-outline card-info approvals-auto-list' },
+    el('div', { class: 'card-header' },
+      el('div', { class: 'd-flex align-items-center justify-content-between gap-2' },
+        el('div', {},
+          el('h3', { class: 'card-title fw-bold mb-1', text: t('appr.autoList.title') }),
+          el('div', { class: 'text-secondary small', text: t('appr.autoList.subtitle') })),
+        el('button', { class: 'btn btn-outline-danger btn-sm', type: 'button', dataset: { action: 'revoke-all-auto-approvals' }, text: t('appr.autoList.revokeAll') }))),
+    el('div', { class: 'card-body p-0' },
+      el('div', { class: 'table-responsive' }, el('table', { class: 'table align-middle mb-0' }, head, body))));
 }
 
 function agentLine(selected, ctx) {
@@ -618,6 +823,8 @@ export function commandDetail(selected, ctx) {
     warnings,
     agentLine(selected, ctx),
     metaLine(selected, t),
+    pending ? autoBadge(state, selected, t) : null,
+    riskReasonsBlock(selected, t),
     pending ? targetPanel(selected.id, cachedTarget(state, selected.id), t) : null,
     selected.sessionId ? aiLineContextSlot(selected, ctx) : null,
     el('div', { class: 'mb-3' },
@@ -643,7 +850,8 @@ export function commandDetail(selected, ctx) {
       el('button', { class: 'btn btn-danger', type: 'button', dataset: { action: 'reject-command' }, text: t('cmd.reject') }),
       el('span', { class: 'approve-bypass-wrap' },
         el('button', { class: 'btn btn-outline-primary', type: 'button', dataset: { action: 'approve-bypass-agent' }, text: t('cmd.approveBypass') })),
-      el('button', { class: 'btn btn-primary ms-auto', type: 'button', dataset: { action: 'approve-command' }, text: t('cmd.approve') }));
+      el('span', { class: 'ms-auto d-flex align-items-center' }, autoSelect(selected, t)),
+      el('button', { class: 'btn btn-primary', type: 'button', dataset: { action: 'approve-command' }, text: t('cmd.approve') }));
   }
 
   const card = el('div', { class: `card card-outline ${pending ? 'card-warning' : 'card-secondary'} h-100` },
@@ -813,6 +1021,15 @@ export function approvalCommandToSend(original, textareaValue) {
   return value;
 }
 
+// approvalAutoHours is the auto-approval chosen in the on-screen form for
+// requestId (0 = none).
+export function approvalAutoHours(requestId) {
+  const select = document.querySelector('#approval-auto-hours');
+  if (!select || select.disabled || (select.dataset.requestId ?? '') !== requestId) return 0;
+  const hours = Number(select.value || 0);
+  return AUTO_APPROVAL_HOURS.includes(hours) ? hours : 0;
+}
+
 async function approve(ctx, view, button, { bypass }) {
   const { state, t } = ctx;
   const selected = selectedCommandRequest(state, view);
@@ -822,6 +1039,8 @@ async function approve(ctx, view, button, { bypass }) {
     return;
   }
   const id = selected.id ?? '';
+  // The bypass button never sets an auto-approval.
+  const autoHours = bypass ? 0 : approvalAutoHours(id);
   const command = approvalCommandToSend(selected.command, document.querySelector('#approval-command')?.value);
   if (command !== String(selected.command ?? '') && /\r/.test(String(selected.command ?? ''))
     && !(await askConfirm(t('appr.crNormalized'), { lang: ctx.lang?.() }))) {
@@ -859,15 +1078,23 @@ async function approve(ctx, view, button, { bypass }) {
       return;
     }
   }
+  if (autoHours && !(await askConfirm(autoConfirmText(selected, target, autoHours, t), { title: t('appr.auto.label'), okLabel: t('appr.auto.okLabel'), lang: ctx.lang?.() }))) {
+    if (button) button.disabled = false;
+    return;
+  }
 
   state.dirty.approval = false;
   ctx.bumpGen();
-  let result = bypass ? await ApproveCommandAndBypassAgent(id, command) : await ApproveCommand(id, command);
+  let result;
+  if (bypass) result = await ApproveCommandAndBypassAgent(id, command);
+  else if (autoHours) result = await callAuto('ApproveCommandWithAutoApproval', id, command, autoHours);
+  else result = await ApproveCommand(id, command);
   if (!result?.ok && result?.code === 'risk_increased') {
-    if (bypass) {
-      // There is no "confirmed + bypass" path: approve normally instead.
+    if (bypass || autoHours) {
+      // There is no "confirmed + bypass / auto-approval" path: approve
+      // normally instead.
       keepEdit(ctx, button);
-      ctx.toast(t('appr.bypassRiskIncreased'));
+      ctx.toast(t(bypass ? 'appr.bypassRiskIncreased' : 'appr.autoRiskIncreased'));
       return;
     }
     if (!(await askConfirm(riskConfirmText(result, t, ctx.lang?.()), { lang: ctx.lang?.() }))) {
@@ -944,6 +1171,21 @@ export async function handleApprovalsClick(event, ctx, view) {
     await ctx.refresh({ silent: true });
     return true;
   }
+  if (action === 'revoke-auto-approval') {
+    ctx.bumpGen();
+    const result = await callAuto('RevokeConnAutoApproval', actionElement.dataset.autoApprovalId ?? '');
+    ctx.toast(ctx.resultMessage ? ctx.resultMessage(result) : (result?.message ?? ''));
+    await ctx.refresh({ silent: true });
+    return true;
+  }
+  if (action === 'revoke-all-auto-approvals') {
+    if (!(await askConfirm(ctx.t('appr.autoList.revokeAllConfirm'), { lang: ctx.lang?.() }))) return true;
+    ctx.bumpGen();
+    const result = await callAuto('RevokeAllConnAutoApprovals');
+    ctx.toast(ctx.resultMessage ? ctx.resultMessage(result) : (result?.message ?? ''));
+    await ctx.refresh({ silent: true });
+    return true;
+  }
   if (action === 'copy-command') {
     await copyCommand(ctx, view);
     return true;
@@ -961,7 +1203,9 @@ export async function handleApprovalsClick(event, ctx, view) {
 }
 
 export function handleApprovalsInput(event, ctx) {
-  if (event.target?.id !== 'approval-command') return false;
+  // The auto-approval choice is part of the form too: a poll must not redraw
+  // it away (u03).
+  if (event.target?.id !== 'approval-command' && event.target?.id !== 'approval-auto-hours') return false;
   ctx.state.dirty.approval = true;
   return true;
 }

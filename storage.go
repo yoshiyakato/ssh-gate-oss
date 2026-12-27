@@ -355,6 +355,24 @@ func (s *Store) migrate() error {
 			account TEXT PRIMARY KEY,
 			created_at INTEGER NOT NULL
 		)`,
+		// conn_auto_approvals are the connection auto-approvals (u03,
+		// conn_auto_approval.go). Rows are kept after they lapse or are
+		// revoked, as the record of who allowed what. A new table needs no
+		// schema version bump: older versions never read it.
+		`CREATE TABLE IF NOT EXISTS conn_auto_approvals (
+			id TEXT PRIMARY KEY,
+			connection_id TEXT NOT NULL,
+			conn_name TEXT NOT NULL,
+			target_fp TEXT NOT NULL,
+			max_risk TEXT NOT NULL,
+			hours INTEGER NOT NULL,
+			granted_at TEXT NOT NULL,
+			expires_at INTEGER NOT NULL,
+			granted_by TEXT NOT NULL,
+			source_request_id TEXT NOT NULL,
+			requested_by TEXT NOT NULL,
+			revoked_at TEXT NOT NULL DEFAULT ''
+		)`,
 		// schema_meta holds one-off migration flags (§5.5), such as
 		// legacy_migrated for the pre-SQLite JSON import.
 		`CREATE TABLE IF NOT EXISTS schema_meta (
@@ -2090,4 +2108,52 @@ func removePlaintextBackups(dbPath string, paths []string, legacyJSON ...string)
 		removed = append(removed, path)
 	}
 	return removed, firstErr
+}
+
+// insertConnAutoApproval stores a new connection auto-approval (u03).
+func (s *Store) insertConnAutoApproval(g ConnAutoApproval) error {
+	_, err := s.db.Exec(`
+		INSERT INTO conn_auto_approvals (id, connection_id, conn_name, target_fp, max_risk, hours, granted_at,
+			expires_at, granted_by, source_request_id, requested_by, revoked_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '')`,
+		g.ID, g.ConnectionID, g.ConnName, g.TargetFP, g.MaxRisk, g.Hours, g.GrantedAt,
+		rfc3339Millis(g.ExpiresAt), g.GrantedBy, g.SourceRequestID, g.RequestedBy)
+	return err
+}
+
+// revokeConnAutoApproval sets revoked_at on a grant not revoked yet.
+func (s *Store) revokeConnAutoApproval(id string, revokedAt string) error {
+	res, err := s.db.Exec(`UPDATE conn_auto_approvals SET revoked_at = ? WHERE id = ? AND revoked_at = ''`, revokedAt, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return errStateConflict
+	}
+	return nil
+}
+
+// loadActiveConnAutoApprovals returns the grants neither revoked nor lapsed
+// at now, oldest first.
+func (s *Store) loadActiveConnAutoApprovals(now time.Time) ([]ConnAutoApproval, error) {
+	rows, err := s.db.Query(`
+		SELECT id, connection_id, conn_name, target_fp, max_risk, hours, granted_at, expires_at, granted_by,
+			source_request_id, requested_by, revoked_at
+		FROM conn_auto_approvals WHERE revoked_at = '' AND expires_at > ? ORDER BY granted_at, id`, now.UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ConnAutoApproval
+	for rows.Next() {
+		var g ConnAutoApproval
+		var expires int64
+		if err := rows.Scan(&g.ID, &g.ConnectionID, &g.ConnName, &g.TargetFP, &g.MaxRisk, &g.Hours, &g.GrantedAt,
+			&expires, &g.GrantedBy, &g.SourceRequestID, &g.RequestedBy, &g.RevokedAt); err != nil {
+			return nil, err
+		}
+		g.ExpiresAt = millisRFC3339(expires)
+		out = append(out, g)
+	}
+	return out, rows.Err()
 }

@@ -486,6 +486,11 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 
 	risk := classifyRisk(args.Command)
 	if a.needsHumanApproval(conn, risk, args.Command, caller, agentName, args.ForceQueue) {
+		// A connection auto-approval the human set on the approval screen
+		// (u03): same connection, risk at most the approved one, never High.
+		if grant, ok := a.connAutoApprovalFor(conn, risk, args.Command, args.ForceQueue); ok {
+			return a.runBypassedCommand(ctx, conn, args, agentName, risk, decidedByAutoPrefix+grant.ID, unlock), nil
+		}
 		req, err := a.queueCommandWithTimeout(conn, args.Command, args.Reason, agentName, risk, args.ClientRequestID, args.TimeoutSeconds)
 		if err != nil {
 			return toolError("storage", err.Error(), nil), nil
@@ -498,7 +503,7 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 		}
 		return toolResult(out, false), nil
 	}
-	return a.runBypassedCommand(ctx, conn, args, agentName, risk, unlock), nil
+	return a.runBypassedCommand(ctx, conn, args, agentName, risk, "bypass:"+agentName, unlock), nil
 }
 
 // runBypassedCommand executes an approval-bypassed command. The request is
@@ -509,7 +514,10 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 // The run is registered with trackExec like a GUI-approved one, so
 // DisconnectConnection cancels it (failed, canceled) and shutdown interrupts
 // it and waits for its outcome.
-func (a *App) runBypassedCommand(ctx context.Context, conn Connection, args executeCommandArgs, agentName string, risk string, unlockKey func()) any {
+//
+// decidedBy is "bypass:<agent>" for an agent bypass grant or
+// "auto:<grant id>" for a connection auto-approval (u03).
+func (a *App) runBypassedCommand(ctx context.Context, conn Connection, args executeCommandArgs, agentName string, risk string, decidedBy string, unlockKey func()) any {
 	if !a.mcpRuntime.acquireExec() {
 		return busyResult()
 	}
@@ -534,7 +542,7 @@ func (a *App) runBypassedCommand(ctx context.Context, conn Connection, args exec
 	req := newCommandRequest(conn, args.Command, args.Reason, agentName, risk, stateAutoRunning)
 	req.ExecutedCommand = args.Command
 	req.ApprovedRisk = risk
-	req.DecidedBy = "bypass:" + agentName
+	req.DecidedBy = decidedBy
 	req.DecidedAt = req.RequestedAt
 	req.ClientRequestID = args.ClientRequestID
 	if err := a.recordCommandRequest(req); err != nil {
@@ -750,6 +758,7 @@ func requestView(req CommandRequest, includeOutput bool) map[string]any {
 		"state":             req.Status,
 		"finished":          requestIsFinal(req.Status),
 		"risk":              req.Risk,
+		"risk_reasons":      requestRiskReasons(req),
 		"requested_command": req.Command,
 		"executed_command":  req.ExecutedCommand,
 		"modified_by_human": req.ExecutedCommand != "" && req.ExecutedCommand != req.Command,
@@ -796,8 +805,11 @@ func requestView(req CommandRequest, includeOutput bool) map[string]any {
 // handled and what the agent should do next.
 func executeView(req CommandRequest) map[string]any {
 	out := requestView(req, true)
-	autoExecuted := strings.HasPrefix(req.DecidedBy, "bypass:")
+	autoExecuted := autoDecided(req)
 	out["auto_executed"] = autoExecuted
+	if id, ok := strings.CutPrefix(req.DecidedBy, decidedByAutoPrefix); ok {
+		out["auto_approval_id"] = id
+	}
 	out["requires_approval"] = !autoExecuted
 	switch {
 	case !requestIsFinal(req.Status):
@@ -812,7 +824,13 @@ func executeView(req CommandRequest) map[string]any {
 // that failed or was interrupted. Queued requests report their outcome
 // through get_request_status, so their execute_command answer is not an error.
 func executeFailed(req CommandRequest) bool {
-	return req.Status == stateAutoFailed || (req.Status == stateInterrupted && strings.HasPrefix(req.DecidedBy, "bypass:"))
+	return req.Status == stateAutoFailed || (req.Status == stateInterrupted && autoDecided(req))
+}
+
+// autoDecided reports a request that ran without a human decision: an agent
+// bypass grant or a connection auto-approval (u03).
+func autoDecided(req CommandRequest) bool {
+	return strings.HasPrefix(req.DecidedBy, "bypass:") || strings.HasPrefix(req.DecidedBy, decidedByAutoPrefix)
 }
 
 func requestIsFinal(state string) bool {
@@ -951,6 +969,7 @@ func mcpTools() []map[string]any {
 		"state":             map[string]any{"type": "string", "enum": requestStates, "description": "状態。終端状態は " + strings.Join(finalRequestStates, " / ") + "（これ以上変わらない）。pending / running / auto_running は途中"},
 		"finished":          boolean("終端状態（これ以上変わらない）なら true。true になったら待つのをやめてよい"),
 		"risk":              map[string]any{"type": "string", "enum": []string{"Low", "Medium", "High"}},
+		"risk_reasons":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "risk の理由（日本語）。例: 「cat は読み取り専用（許可一覧）」「シェルが解釈する記号 $ を含む」。High を避けたいときの手がかりになります"},
 		"requested_command": str("要求されたコマンド"),
 		"executed_command":  str("実際に実行した（する）コマンド。承認時に人間が修正した場合は異なる"),
 		"modified_by_human": boolean("承認時に人間がコマンドを修正したか"),
@@ -959,7 +978,7 @@ func mcpTools() []map[string]any {
 		"client_request_id": str("冪等キー"),
 		"session_id":        str("AI セッションの行なら、その session_id（AIS-…）"),
 		"session_seq":       map[string]any{"type": "integer", "description": "AI セッション内の何行目か"},
-		"decided_by":        str("承認・拒否した主体（gui / bypass:<agent>）"),
+		"decided_by":        str("承認・拒否した主体（gui / bypass:<agent> / auto:<自動通過ID>）"),
 		"decided_at":        str("承認・拒否の日時"),
 		"expires_at":        str("承認待ちの期限"),
 		"exit_code":         map[string]any{"type": "integer"},
@@ -975,7 +994,8 @@ func mcpTools() []map[string]any {
 	}
 	executeProps := map[string]any{
 		"requires_approval": boolean("人間の承認が必要か"),
-		"auto_executed":     boolean("承認省略で即時実行されたか"),
+		"auto_executed":     boolean("承認省略または接続先の自動通過で即時実行されたか"),
+		"auto_approval_id":  str("接続先の自動通過で実行したとき、その自動通過の ID（AUTO-…）"),
 		"deduplicated":      boolean("同じ client_request_id の既存要求を返したか"),
 		"next_action":       str("次に呼ぶべき操作"),
 		"notice":            str("補足（承認省略が無効化された理由など）"),
@@ -1049,7 +1069,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":         "execute_command",
 			"title":        "コマンド実行を要求",
-			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。",
+			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。人が承認画面でその接続先に「自動通過」（8時間・24時間・7日間）を設定した場合も、同じ接続先・承認したリスク以下（High は除く）のコマンドは即時実行されます（decided_by=auto:<ID>）。結果には risk と、その理由 risk_reasons が付きます。読み取り系のコマンドは、パスを単一引用符で囲む（例: cat '/var/log/my app.log'）と Low のまま判定されます。二重引用符・$・バッククォート・リダイレクトは High です。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。同時実行の上限を超えると server_busy と retry_after_ms を返します。",
 			"annotations":  map[string]any{"title": "コマンド実行を要求", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true},
 			"inputSchema":  executeSchema,
 			"outputSchema": object(executeProps),
