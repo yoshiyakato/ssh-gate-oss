@@ -735,7 +735,7 @@ func fileTransferTools(executeProps map[string]any) []map[string]any {
 	}
 	common := func(props map[string]any) map[string]any {
 		props["host"] = str("接続先名（list_hosts の name）。SSH の接続先だけ")
-		props["path"] = map[string]any{"type": "string", "maxLength": maxRemotePathLen, "description": "接続先のファイルのパス。絶対パスか、SFTP のログインディレクトリからの相対パス。「..」・「\\」・制御文字・先頭の「~」・末尾の「/」は使えません"}
+		props["path"] = map[string]any{"type": "string", "maxLength": maxRemotePathLen, "description": "接続先のファイルのパス。絶対パスか、SFTP のログインディレクトリからの相対パス（接続先の作業フォルダ workDir は使いません）。「..」・「\\」・制御文字・先頭の「~」・末尾の「/」は使えません"}
 		props["reason"] = str("理由（承認者に表示されます）")
 		props["agent_name"] = str("要求元エージェント名（エージェント用トークンで認証した場合は省略可。トークンの名前と違う値はトークン側の名前に置き換えて warning を返します）")
 		props["client_request_id"] = map[string]any{"type": "string", "maxLength": maxClientRequestIDLen, "description": "冪等キー。同じ agent_name と値での再送は既存の request_id を返します（24時間）"}

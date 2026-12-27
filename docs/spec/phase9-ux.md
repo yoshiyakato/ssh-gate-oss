@@ -187,3 +187,15 @@ request_id を見失う・client_request_id の重複が分からない（not_fo
 **AI セッションの有効化場所**: `ai_session_disabled` の文言、AI セッション道具の説明、`initialize` の instructions に「サイドバーの「AI セッション」→「設定」→「AI セッションを有効にする」（GUI・Web 管理画面）、または設定ファイルの `aiSession.enabled: true`」と `list_hosts` の `ai_session_available` を書く。
 
 **既定値の設定**: 設定ファイルに `aiSession.enabled` を足す（他の節と同じ `seed` / `enforce` の扱い、`config_applied` の kind は `aiSession`）。書かなければ DB の値で、初期値は無効のまま。
+
+## integrate（項目どうしの組み合わせ・v1.04）
+
+u01〜u10 を 1 本にまとめたときに決めたこと。どれも共有のコアに入るので GUI 版と headless 版の両方に効く。
+
+- **ファイル転送（u04）× 自動通過（u03）**: ファイル転送の要求からは接続先の自動通過を設定できない（`auto_unsupported`）。get_file は Medium なので、許すと Medium のコマンドが人の目を通らずに通ってしまうため。画面の選択肢も無効にする（`appr.auto.transferDisabled`）。転送の `risk_reasons` は転送の向きから出す（put は High、get は Medium）。
+- **ファイル転送（u04）× 出し直し（u05）**: `resubmit_request` はファイル転送を出し直さない（`not_resubmittable`）。要約の 1 行をコマンドとして承認キューに入れないためと、put_file の中身は終わったあと持っていないため。put_file / get_file を呼び直す。
+- **出し直し（u05）× redact（u04）・件名（u07）**: 出し直した要求は元の `redact`・`title`・`purpose` を引き継ぐ。答えには `queue_position` / `queue_length` も付く。
+- **execute_command**: `redact`（u04）・`approval_ttl`（u05）・`title` / `purpose`（u07）を同じ要求に一緒に付けられる。agent_name の食い違い（u08）で承認キューに回るときも同じ。
+- **agent_name の食い違い（u08）**: put_file / get_file と resubmit_request でも、エージェント用トークンならトークンの名前に置き換えて `warning` を返す（どちらも必ず人の承認を通る）。
+- **作業フォルダ（u10）× ファイル転送（u04）**: put_file / get_file の相対パスは SFTP のログインフォルダからで、接続先の作業フォルダ（`workDir`）は使わない。
+
