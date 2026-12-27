@@ -53,6 +53,10 @@ type CLIOptions struct {
 	TLSSelfSigned    bool
 	PrintAdminToken  bool
 	RotateAdminToken bool
+	// PrintMCPToken / IssueAgentToken are u01's token commands
+	// (docs/spec/phase9-ux.md).
+	PrintMCPToken    bool
+	IssueAgentToken  string
 	SetAdminPassword bool
 	CheckConfig      bool
 	ShowVersion      bool
@@ -62,13 +66,14 @@ type CLIOptions struct {
 // wantsHeadless reports whether the GUI build should hand over to
 // runHeadless instead of opening a window.
 func (o CLIOptions) wantsHeadless() bool {
-	return o.Headless || o.PrintAdminToken || o.RotateAdminToken || o.SetAdminPassword || o.CheckConfig || o.ShowVersion || o.ShowHelp
+	return o.Headless || o.PrintAdminToken || o.RotateAdminToken || o.PrintMCPToken || o.IssueAgentToken != "" || o.SetAdminPassword || o.CheckConfig || o.ShowVersion || o.ShowHelp
 }
 
 // headlessTriggers are the flags that make the GUI build parse strictly.
 var headlessTriggers = map[string]bool{
 	"headless": true, "print-admin-token": true, "rotate-admin-token": true,
 	"set-admin-password": true, "check-config": true, "version": true,
+	"print-mcp-token": true, "issue-agent-token": true,
 }
 
 func newCLIFlagSet(o *CLIOptions) *flag.FlagSet {
@@ -83,6 +88,8 @@ func newCLIFlagSet(o *CLIOptions) *flag.FlagSet {
 	fs.BoolVar(&o.TLSSelfSigned, "tls-self-signed", false, "自己署名証明書を作って使う")
 	fs.BoolVar(&o.PrintAdminToken, "print-admin-token", false, "管理トークンを表示して終了する（無ければ作る）")
 	fs.BoolVar(&o.RotateAdminToken, "rotate-admin-token", false, "管理トークンを作り直して終了する")
+	fs.BoolVar(&o.PrintMCPToken, "print-mcp-token", false, "MCP の共有 Bearer トークンを表示して終了する（起動中でも使える）")
+	fs.StringVar(&o.IssueAgentToken, "issue-agent-token", "", "指定した名前のエージェントトークンを発行（あれば作り直し）して表示し、終了する（起動中でも使える）")
 	fs.BoolVar(&o.SetAdminPassword, "set-admin-password", false, "管理パスワードを標準入力から読んで設定し（argon2id のハッシュだけを保存）、終了する")
 	fs.BoolVar(&o.CheckConfig, "check-config", false, "設定ファイルを検証し、DB への反映内容を表示して終了する")
 	fs.BoolVar(&o.ShowVersion, "version", false, "版を表示して終了する")
@@ -133,17 +140,23 @@ func parseCLI(args []string, gui bool) (CLIOptions, error) {
 	if fs.NArg() > 0 {
 		return CLIOptions{}, fmt.Errorf("引数の誤り: 不明な引数 %q", fs.Arg(0))
 	}
+	issueSet := false
+	fs.Visit(func(f *flag.Flag) { issueSet = issueSet || f.Name == "issue-agent-token" })
+	o.IssueAgentToken = strings.TrimSpace(o.IssueAgentToken)
+	if issueSet && o.IssueAgentToken == "" {
+		return CLIOptions{}, errors.New("引数の誤り: --issue-agent-token にはエージェント名が要ります")
+	}
 	if !gui {
 		o.Headless = true
 	}
 	oneShots := 0
-	for _, on := range []bool{o.PrintAdminToken, o.RotateAdminToken, o.SetAdminPassword} {
+	for _, on := range []bool{o.PrintAdminToken, o.RotateAdminToken, o.SetAdminPassword, o.PrintMCPToken, o.IssueAgentToken != ""} {
 		if on {
 			oneShots++
 		}
 	}
 	if oneShots > 1 {
-		return CLIOptions{}, errors.New("引数の誤り: --print-admin-token / --rotate-admin-token / --set-admin-password は同時に1つだけ指定できます")
+		return CLIOptions{}, errors.New("引数の誤り: --print-admin-token / --rotate-admin-token / --set-admin-password / --print-mcp-token / --issue-agent-token は同時に1つだけ指定できます")
 	}
 	if o.CheckConfig && oneShots > 0 {
 		return CLIOptions{}, errors.New("引数の誤り: --check-config はトークンの操作と同時に指定できません")
@@ -345,6 +358,12 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 		}
 		return exitOK
 	}
+	if opts.PrintMCPToken {
+		return printMCPTokenCommand(out, errOut, filepath.Join(dataDir, "ssh-gete.sqlite"))
+	}
+	if opts.IssueAgentToken != "" {
+		return issueAgentTokenCommand(out, errOut, filepath.Join(dataDir, "ssh-gete.sqlite"), opts.IssueAgentToken)
+	}
 	if opts.CheckConfig {
 		return checkConfigCommand(out, errOut, cfg, dataDir)
 	}
@@ -394,6 +413,7 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 		}
 		return fail(exitRuntime, "データベースを開けません: %s", app.storageError)
 	}
+	app.headless = true
 	stopApp := func() {
 		sctx, cancel := context.WithTimeout(context.Background(), headlessAppShutdown)
 		defer cancel()

@@ -797,6 +797,7 @@ var webDerivedFields = map[string]bool{
 	"tokenPreview": true, "tokenConfigured": true, "tokenFromEnv": true, "configPath": true,
 	"status": true, "lastError": true, "connectedAgents": true, "localURL": true,
 	"lanAddress": true, "lanURL": true, "lanReachable": true, "bypassAllowed": true,
+	"hostOS": true, "cliPath": true, "dataDir": true, "headless": true, "prevTokenUntil": true,
 }
 
 // webChangedFields compares the JSON object in raw with current and returns

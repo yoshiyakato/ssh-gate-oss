@@ -394,6 +394,42 @@ describe('main.js integration', () => {
     await click('[data-lang="ja"]');
   });
 
+  // u01: the "connect an agent" card has the claude mcp add line and the
+  // per-OS commands that print a token on this machine.
+  it('shows the claude mcp add line and the token commands (u01)', async () => {
+    backend.data = {
+      ...backend.data,
+      mcp: {
+        status: '起動中', port: 8797, mcpPath: '/mcp', bearerEnabled: true, enabled: true,
+        localURL: 'http://127.0.0.1:8797/mcp', lanURL: 'http://192.0.2.10:8797/mcp', lanReachable: true,
+        hostOS: 'linux', cliPath: '/opt/ssh gete/ssh-gete', dataDir: '/var/lib/ssh-gete', headless: true,
+        tokenGraceMinutes: 10, prevTokenUntil: '2026-12-27T10:00:00Z',
+      },
+      sessionsSeq: 61,
+    };
+    const confirm = vi.mocked(askConfirm).mockResolvedValue(true);
+    await click('[data-action="delete-mcp"]');
+    confirm.mockRestore();
+    await click('[data-nav="settings"]');
+    const add = document.querySelector('#mcp-add-command pre code').textContent;
+    expect(add).toBe('claude mcp add --transport http ssh-gete http://192.0.2.10:8797/mcp --header "Authorization: Bearer <発行したトークン>"');
+    const shared = document.querySelector('[data-token-kind="shared"]');
+    const rows = [...shared.querySelectorAll('[data-os]')].map((row) => row.dataset.os);
+    expect(rows).toEqual(['linux', 'darwin', 'windows']);
+    expect(shared.querySelector('[data-os="linux"] code').textContent).toBe("'/opt/ssh gete/ssh-gete' --data-dir /var/lib/ssh-gete --print-mcp-token");
+    expect(shared.querySelector('[data-os="windows"] code').textContent).toBe("& 'ssh-gete.exe' --print-mcp-token | Write-Output");
+    // The headless build also offers the admin token.
+    expect(document.querySelector('[data-token-kind="admin"] [data-os="linux"] code').textContent).toContain('--print-admin-token');
+    expect(document.querySelector('#mcp-form [name="tokenGraceMinutes"]').value).toBe('10');
+    expect(document.querySelector('#mcp-grace-note')).not.toBeNull();
+    // Re-issuing does not cut a leaked token off at once; the page says how to.
+    expect(document.querySelector('#mcp-grace-leak').textContent).toContain('猶予を 0');
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await click('#copy-claude-add');
+    expect(writeText).toHaveBeenCalledWith(add);
+  });
+
   // E6: in English a Japanese-only backend message is not shown.
   it('shows English for a backend result without a known code', async () => {
     await click('[data-lang="en"]');

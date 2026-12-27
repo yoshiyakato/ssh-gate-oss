@@ -53,6 +53,7 @@ type rpcResponse struct {
 type rpcError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 func rpcErrorResponse(id json.RawMessage, code int, message string) rpcResponse {
@@ -112,7 +113,7 @@ func (a *App) handleMCP(w http.ResponseWriter, r *http.Request, settings MCPSett
 	}
 	caller, ok := a.authenticateMCP(r, settings, token)
 	if !ok {
-		writeUnauthorized(w)
+		a.writeMCPUnauthorized(w, r, settings)
 		return
 	}
 	a.rememberMCPAgent(r)
@@ -177,7 +178,7 @@ func (a *App) handleAudit(w http.ResponseWriter, r *http.Request, settings MCPSe
 	}
 	caller, ok := a.authenticateMCP(r, settings, token)
 	if !ok {
-		writeUnauthorized(w)
+		a.writeMCPUnauthorized(w, r, settings)
 		return
 	}
 	limit := 100
@@ -255,7 +256,7 @@ func (a *App) dispatchMCP(ctx context.Context, caller mcpCaller, req rpcRequest)
 				"name":    appName,
 				"version": appVersion,
 			},
-			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。GUI で有効にしたときだけ使えます）を使います。",
+			"instructions": "ssh-gete は人間の承認を挟む SSH ゲートウェイです。execute_command は原則として承認キューに入り、結果は get_request_status(request_ids, wait_seconds) で待って取得します。再送には同じ client_request_id を付けてください。cd や環境変数を保ったまま複数の行を順に送るときは、open_session / send_line / read_output / close_session（AI 専用セッション。GUI で有効にしたときだけ使えます）を使います。トークンを作り直した直後も、前のトークンは設定の猶予（既定10分）の間だけ使えます。401 になったときは応答の error.data.reason（missing_token / malformed_header / token_mismatch / token_rotated / token_revoked）と port を人に伝え、設定画面の「Claude Code に登録するコマンド」で登録し直してもらってください。",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil

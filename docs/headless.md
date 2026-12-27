@@ -43,9 +43,13 @@ ssh-gete --headless --config /etc/ssh-gete/config.yaml --data-dir /var/lib/ssh-g
 | `--tls-self-signed` | 自己署名証明書を自動で作って使う | off |
 | `--print-admin-token` | 管理トークンを表示して終了（無ければ作る） | — |
 | `--rotate-admin-token` | 管理トークンを作り直して終了。動作中のプロセスのログインもすべて無効になる | — |
+| `--print-mcp-token` | MCP の共有 Bearer トークンを表示して終了。動作中でも使える（DB を読み取り専用で開く）。`SSH_GETE_TOKEN` があればその値 | — |
+| `--issue-agent-token <名前>` | エージェントトークンを発行（あれば作り直し）して1度だけ表示し、終了。動作中のプロセスは再起動なしで読み直す。前のトークンは猶予（既定 10 分）の間だけ使える。漏れた値をすぐ止めるには Web 画面の「失効」を使う | — |
 | `--set-admin-password` | 管理パスワードを標準入力から読んで設定して終了（端末では確認の入力あり）。削除は Web 画面の `POST /api/admin/password` で | — |
 | `--check-config` | 設定ファイルを検証し、DB にどう反映されるかを表示して終了（DB には書かない） | — |
 | `--version` | 版を表示して終了 | — |
+
+作り直し後の旧トークン猶予（`tokenGraceMinutes`）は設定ファイルには項目が無く、Web 管理画面の設定ページでだけ変えられます（設定ファイルを読み込んでも値は保たれます）。
 
 優先順位は「フラグ > 環境変数（`SSH_GETE_*`）> 設定ファイル > DB > 既定値」です。
 
@@ -98,6 +102,17 @@ Cmd+W などを押してブラウザのタブを閉じても、サーバー側�
 ### 平文 HTTP で使うときの制限
 
 127.0.0.1 の平文 HTTP では、ブラウザの同時接続数（1ホスト6本）の制限のため、ターミナルのタブを6枚以上開くと操作が詰まります。5枚までにするか、TLS（`--tls-self-signed` でも可）を使ってください。
+
+### MCP クライアントの登録
+
+Web 管理画面の「MCP待受設定」→「エージェントをつなぐ」に、そのまま貼れる `claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp --header "Authorization: Bearer <token>"` と、トークンを端末に出すコマンド（macOS / Linux / Windows）が出ます。サーバーの端末では次のように取り出せます。
+
+```sh
+ssh-gete --print-mcp-token --data-dir /var/lib/ssh-gete          # 共有 Bearer
+ssh-gete --issue-agent-token builder --data-dir /var/lib/ssh-gete # エージェント用（作り直し）
+```
+
+systemd では `sudo -u ssh-gete ssh-gete --print-mcp-token --data-dir /var/lib/ssh-gete`、Docker では `docker run --rm -v ssh-gete-data:/data ssh-gete:headless --print-mcp-token` のように、動作中のプロセスと同じデータディレクトリを指定します。MCP の 401 には理由（`error.data.reason`）と待受ポートが入ります。
 
 ## 4. LAN から使う（TLS 必須）
 
@@ -254,3 +269,4 @@ docker run -d --name ssh-gete \
 | ログインしてもすぐログイン画面に戻る | ブラウザでこのサイトのデータ（localStorage）が禁止されていないか |
 | Docker で「ロックを取れません」や EACCES で止まる | `/data` に bind mount したホストのディレクトリが uid 65532 のものか |
 | タブを増やすと固まる | 平文 HTTP の同時接続数の制限。TLS にする |
+| MCP クライアントが 401 になる | 応答の `error.data.reason`。`token_mismatch` なら接続 URL のポートが待受ポート（`error.data.port`）と同じか・別の ssh-gete のトークンでないか、`token_rotated` / `token_revoked` なら `--print-mcp-token` / `--issue-agent-token` で今のトークンを出して差し替える |

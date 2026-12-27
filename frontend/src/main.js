@@ -79,6 +79,7 @@ import {
   aiSessionsBusy, disposeAISessionViewer, handleAISessionsClick, onAISessionData, onAISessionsChanged,
   renderAILineContext, renderAISessionsPage,
 } from './aisessions.js';
+import { claudeMcpAddCommand, connectURL, normalizeGraceMinutes, tokenKinds, tokenPrintCommands } from './mcpcommands.js';
 import { confirmSignalDialog, createSignalSender, renderSignalMenu, signalResultToast } from './signals.js';
 
 document.body.className = 'layout-fixed sidebar-expand-lg bg-body-tertiary';
@@ -944,6 +945,7 @@ function renderSettings() {
               ${inputCol(t('mcp.tokenName'), 'tokenName', mcp.tokenName)}
               ${inputCol(t('mcp.tokenInput'), 'tokenInput', state.dirty.settings ? (mcp.tokenInput ?? '') : '', 'password')}
               ${readonlyCol(t('mcp.tokenPreview'), mcp.tokenFromEnv ? t('mcp.tokenFromEnv') : mcp.tokenPreview)}
+              ${inputCol(t('mcpcmd.grace'), 'tokenGraceMinutes', mcp.tokenGraceMinutes ?? 10, 'number')}
               ${inputCol(t('mcp.allowedOrigins'), 'allowedOrigins', (mcp.allowedOrigins ?? []).join(', '), 'text', 'col-12')}
               ${selectCol(t('mcp.tlsMode'), 'tlsMode', mcp.tlsMode, ['ローカル平文', '内蔵TLS（未実装）', 'リバースプロキシ終端'], 'col-12 col-md-6', { 'ローカル平文': t('mcp.tls.local'), '内蔵TLS（未実装）': t('mcp.tls.builtin'), 'リバースプロキシ終端': t('mcp.tls.proxy') })}
               ${selectCol(t('mcp.proxyMode'), 'proxyMode', mcp.proxyMode, ['無効', 'nginx', 'Caddy', 'Cloudflare Tunnel'], 'col-12 col-md-6', { '無効': t('mcp.proxy.disabled') })}
@@ -958,6 +960,7 @@ function renderSettings() {
               ${checkCol(t('mcp.requireApprovalWriteOp'), 'requireApprovalWriteOp', mcp.requireApprovalWriteOp)}
               ${readonlyCol(t('mcp.configPath'), mcp.configPath, 'col-12')}
             </div>
+            <p class="form-text mt-2 mb-0" id="mcp-grace-leak">${escapeHtml(t('mcpcmd.graceLeak'))}</p>
             ${mcp.bypassAllowed ? '' : `
             <div class="alert alert-warning mt-3 mb-0 d-flex align-items-center justify-content-between gap-3">
               <span>${escapeHtml(t('mcp.bypassOff'))}</span>
@@ -971,6 +974,7 @@ function renderSettings() {
                 <button class="btn btn-outline-secondary" type="button" data-action="copy-token"><i class="bi bi-copy"></i></button>
               </div>
             </div>` : ''}
+            ${mcp.prevTokenUntil ? `<div class="alert alert-info mt-3 mb-0" id="mcp-grace-note">${escapeHtml(t('mcpcmd.graceUntil', { time: new Date(mcp.prevTokenUntil).toLocaleString() }))}</div>` : ''}
             <div class="callout callout-info mt-3 mb-0">${escapeHtml(t('mcp.callout'))}</div>
             ${mcp.lastError ? `<div class="alert alert-danger mt-3 mb-0">${escapeHtml(mcp.lastError)}</div>` : ''}
           </div>
@@ -1009,6 +1013,14 @@ function renderSettings() {
             </div>
           </div>
         </div>
+        <div class="card card-outline card-success" id="mcp-connect-card">
+          <div class="card-header">
+            <h3 class="card-title fw-bold">${escapeHtml(t('mcpcmd.cardTitle'))}</h3>
+          </div>
+          <div class="card-body">
+            ${renderTokenCommands(mcp)}
+          </div>
+        </div>
         <div class="card">
           <div class="card-header">
             <div class="d-flex align-items-center justify-content-between">
@@ -1034,6 +1046,44 @@ function renderSettings() {
       <div class="col-12" id="agents-root"></div>
     </div>
   `;
+}
+
+// renderTokenCommands is u01's block on the settings page: the
+// `claude mcp add` line with the shared token (when just issued) and the
+// commands that show a token in a terminal on this machine.
+function renderTokenCommands(mcp) {
+  const placeholder = t('mcp.config.placeholder');
+  const add = claudeMcpAddCommand(mcp, state.issuedToken, placeholder);
+  const copyButton = (command, id) => `<button class="btn btn-outline-secondary btn-sm" type="button" data-action="copy-command" data-copy="${escapeHtml(command)}"${id ? ` id="${id}"` : ''}><i class="bi bi-copy me-1"></i>${escapeHtml(t('mcpcmd.copy'))}</button>`;
+  const notes = [t('mcpcmd.addHelp')];
+  if (connectURL(mcp) !== mcp.lanURL) notes.push(t('mcpcmd.addLocalOnly'));
+  if (mcp.bearerEnabled && !state.issuedToken) notes.push(t('mcpcmd.addPlaceholderNote', { placeholder }));
+  const kinds = tokenKinds(mcp).map((kind) => `
+              <div class="mt-2" data-token-kind="${kind}">
+                <div class="small fw-bold">${escapeHtml(t(`mcpcmd.kind.${kind}`))}</div>
+                ${tokenPrintCommands(mcp, kind).map(({ os, current, command }) => `
+                <div class="mt-1" data-os="${os}">
+                  <div class="d-flex align-items-center justify-content-between gap-2">
+                    <span class="small">${escapeHtml(t(`mcpcmd.os.${os}`))}${current ? ` (${escapeHtml(t('mcpcmd.thisHost'))})` : ''}</span>
+                    ${copyButton(command)}
+                  </div>
+                  <pre class="command-block mb-0"><code>${escapeHtml(command)}</code></pre>
+                </div>`).join('')}
+              </div>`).join('');
+  return `
+            <div class="mb-3" id="mcp-add-command">
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                <span class="fw-bold">${escapeHtml(t('mcpcmd.addTitle'))}</span>
+                ${copyButton(add, 'copy-claude-add')}
+              </div>
+              <pre class="command-block mb-1"><code>${escapeHtml(add)}</code></pre>
+              ${notes.map((note) => `<div class="form-text mt-0">${escapeHtml(note)}</div>`).join('')}
+            </div>
+            <div class="mb-3" id="mcp-token-commands">
+              <div class="fw-bold">${escapeHtml(t('mcpcmd.printTitle'))}</div>
+              <div class="form-text mt-0">${escapeHtml(t('mcpcmd.printHelp'))}</div>
+              ${kinds}
+            </div>`;
 }
 
 function inputCol(label, name, value, type = 'text', col = 'col-12 col-md-6') {
@@ -1121,6 +1171,7 @@ function collectMCPForm() {
     requestTimeout: Number(field(data, 'requestTimeout', 30)),
     defaultConnectTimeout: Number(field(data, 'defaultConnectTimeout', 10)),
     defaultCommandTimeout: Number(field(data, 'defaultCommandTimeout', 30)),
+    tokenGraceMinutes: normalizeGraceMinutes(field(data, 'tokenGraceMinutes', '')),
     strictHostKey: checked('strictHostKey'),
     autoExecuteLowRisk: false,
     requireApprovalSudo: checked('requireApprovalSudo'),
@@ -1192,6 +1243,11 @@ async function handleCommonClick(event) {
 
   if (action === 'copy-mcp-endpoint') {
     await copyText(mcpEndpoint(state.settingsMcp ?? {}));
+    return;
+  }
+
+  if (action === 'copy-command') {
+    await copyText(actionElement.dataset.copy ?? '');
     return;
   }
 
