@@ -1629,8 +1629,8 @@ func TestConcurrentClientRequestIDRunsOnce(t *testing.T) {
 
 // TestDeduplicatedFailureKeepsIsError: a retry of a failed bypassed run
 // reports the same isError as the original answer. Since u06 a non-zero exit
-// is not a failure (isError false on both answers); a gate failure (here an
-// untrusted host key) is isError on both.
+// is not a failure (isError false on both answers); a gate failure (here a
+// refused connection to a closed port) is isError on both.
 func TestDeduplicatedFailureKeepsIsError(t *testing.T) {
 	app := newTestApp(t)
 	srv, token := bypassAgent(t, app)

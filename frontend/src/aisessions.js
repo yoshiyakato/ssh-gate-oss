@@ -90,6 +90,8 @@ export const AI_SESSIONS_I18N = {
     'ais.line.auto_succeeded': '成功（承認省略）',
     'ais.line.failed': '失敗',
     'ais.line.auto_failed': '失敗（承認省略）',
+    'ais.line.exited': '完了（終了コード {code}）',
+    'ais.line.auto_exited': '完了・承認省略（終了コード {code}）',
     'ais.line.rejected': '拒否',
     'ais.line.expired': '期限切れ',
     'ais.line.withdrawn': '取り下げ',
@@ -217,6 +219,8 @@ export const AI_SESSIONS_I18N = {
     'ais.line.auto_succeeded': 'Succeeded (bypass)',
     'ais.line.failed': 'Failed',
     'ais.line.auto_failed': 'Failed (bypass)',
+    'ais.line.exited': 'Completed (exit {code})',
+    'ais.line.auto_exited': 'Completed, bypass (exit {code})',
     'ais.line.rejected': 'Rejected',
     'ais.line.expired': 'Expired',
     'ais.line.withdrawn': 'Withdrawn',
@@ -442,6 +446,23 @@ export function aiSessionLineStateLabel(code, t) {
   return LINE_STATES.includes(code) ? t(`ais.line.${code}`) : str(code);
 }
 
+// aiSessionLineExited (u06): the line ran to the end and exited non-zero. The
+// server sets exitCode only when the line completed (a transport failure,
+// timeout or cancel leaves it null), so failed + exitCode is the command's
+// result, not a gate failure, and is not shown as failed.
+export function aiSessionLineExited(line) {
+  return (line?.state === 'failed' || line?.state === 'auto_failed') && line?.exitCode != null;
+}
+
+// aiSessionLineLabel is the state label of one line with its exit code.
+export function aiSessionLineLabel(line, t) {
+  if (aiSessionLineExited(line)) {
+    return t(line.state === 'auto_failed' ? 'ais.line.auto_exited' : 'ais.line.exited', { code: line.exitCode });
+  }
+  const label = aiSessionLineStateLabel(line?.state, t);
+  return line?.exitCode != null ? `${label} (${line.exitCode})` : label;
+}
+
 // aiSessionReasonLabel translates one classification reason code (§3.2).
 export function aiSessionReasonLabel(code, t) {
   const value = str(code);
@@ -648,7 +669,8 @@ function historyItem(line, t) {
   const state = line.state;
   const done = ['succeeded', 'auto_succeeded', 'failed', 'auto_failed', 'interrupted'].includes(state);
   const ok = state === 'succeeded' || state === 'auto_succeeded';
-  const symbol = state === 'pending' ? '⏳' : done ? (ok ? '✓' : '✗') : state === 'running' || state === 'auto_running' ? '▶' : '·';
+  const exited = aiSessionLineExited(line);
+  const symbol = state === 'pending' ? '⏳' : done ? (ok ? '✓' : exited ? '■' : '✗') : state === 'running' || state === 'auto_running' ? '▶' : '·';
   const item = el('li', { className: 'ais-history-item', 'data-state': state, 'data-seq': line.seq },
     el('span', { className: 'text-secondary' }, `#${line.seq}`),
     ' ',
@@ -656,8 +678,7 @@ function historyItem(line, t) {
     ' ',
     el('span', { 'aria-hidden': 'true' }, `${symbol} `),
     el('span', { className: 'small' },
-      aiSessionLineStateLabel(state, t),
-      line.exitCode != null && done ? ` (${line.exitCode})` : ''),
+      done ? aiSessionLineLabel(line, t) : aiSessionLineStateLabel(state, t)),
   );
   if (state === 'pending' && line.requestId) {
     item.append(' ', el('button', {
@@ -1460,7 +1481,7 @@ export function renderAILineContext(lineCtx, t) {
       ' ',
       el('code', {}, line.line),
       ' ',
-      el('span', {}, aiSessionLineStateLabel(line.state, t), line.exitCode != null ? ` (${line.exitCode})` : ''))))
+      el('span', {}, aiSessionLineLabel(line, t)))))
     : el('p', { className: 'small text-secondary mb-2' }, t('approval.aiPrevNone')));
   if (c.tail.length) {
     box.append(

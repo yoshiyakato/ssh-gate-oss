@@ -12,6 +12,6 @@
   - `pending` / `running`: 承認待ち / 実行中。
 - `isError`: 即時実行（承認省略）の `execute_command` と `send_line` で、`outcome` が `gate_failed` / `aborted` のときだけ。非ゼロ終了では付けない。承認キュー経由の要求は従来どおり `isError` を付けない。
 - 互換: `state`（非ゼロ終了は `failed` / `auto_failed`）と `error_kind`（`exit_nonzero`）は変えない。`state` での絞り込みも従来どおり。
-- 画面（GUI・headless の Web 管理画面で共通）: 非ゼロ終了の要求のバッジを「完了（終了コード N）」/「自動実行済み（終了コード N）」（灰色）にする。ゲート側の失敗は従来どおり赤の「失敗」。
-- 実装: `mcp_outcome.go`（`requestOutcome`）、`executeFailed`・`sendLineFailed`、`frontend/src/approvals.js`（`requestBadge`）。
-- 試験: `mcp_outcome_test.go`、`TestDeduplicatedFailureKeepsIsError`、`TestAISessionSendLineStates`、`TestAISessionExecTransportOverSSH`、`approvals.test.js`（requestBadge）。
+- 画面（GUI・headless の Web 管理画面で共通）: 非ゼロ終了の要求のバッジを「完了（終了コード N）」/「自動実行済み（終了コード N）」（灰色）にする。ゲート側の失敗は従来どおり赤の「失敗」。AI セッション画面の行一覧と承認画面の「直前の行」も同じで、`failed` / `auto_failed` に終了コードがある行（サーバーは最後まで実行された行にだけ終了コードを入れる）は「完了（終了コード N）」と表示する。
+- 実装: `mcp_outcome.go`（`requestOutcome`）、`executeFailed`・`sendLineFailed`、`frontend/src/approvals.js`（`requestBadge`）、`frontend/src/aisessions.js`（`aiSessionLineLabel`）。
+- 試験: `mcp_outcome_test.go`、`TestDeduplicatedFailureKeepsIsError`、`TestAISessionSendLineStates`、`TestAISessionExecTransportOverSSH`、`approvals.test.js`（requestBadge）、`aisessions.test.js`（aiSessionLineLabel）。

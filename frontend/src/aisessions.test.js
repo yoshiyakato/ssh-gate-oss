@@ -29,6 +29,8 @@ import { MODEL_I18N, interpolate, mergeI18n } from './model.js';
 import {
   AI_SESSIONS_I18N,
   aiSessionCloseReasonKey,
+  aiSessionLineExited,
+  aiSessionLineLabel,
   aiSessionReasonLabel,
   aiSessionStateLabelKey,
   aiSessionsBusy,
@@ -174,6 +176,23 @@ describe('i18n', () => {
     expect(aiSessionCloseReasonKey('weird')).toBe('ais.close.unknown');
     expect(t(aiSessionCloseReasonKey('weird'), { code: 'weird' })).toContain('weird');
     expect(aiSessionStateLabelKey('nope')).toBe('ais.state.idle');
+  });
+
+  it.each(['ja', 'en'])('shows a non-zero exit line as completed, not failed (u06, %s)', (lang) => {
+    const t = tFor(lang);
+    const exited = { state: 'failed', exitCode: 1 };
+    const autoExited = { state: 'auto_failed', exitCode: 2 };
+    const gateFail = { state: 'failed', exitCode: null };
+    expect(aiSessionLineExited(exited)).toBe(true);
+    expect(aiSessionLineExited(autoExited)).toBe(true);
+    expect(aiSessionLineExited(gateFail)).toBe(false);
+    expect(aiSessionLineExited({ state: 'succeeded', exitCode: 0 })).toBe(false);
+    expect(aiSessionLineLabel(exited, t)).toBe(t('ais.line.exited', { code: 1 }));
+    expect(aiSessionLineLabel(exited, t)).toContain('1');
+    expect(aiSessionLineLabel(exited, t)).not.toContain(t('ais.line.failed'));
+    expect(aiSessionLineLabel(autoExited, t)).toBe(t('ais.line.auto_exited', { code: 2 }));
+    expect(aiSessionLineLabel(gateFail, t)).toBe(t('ais.line.failed'));
+    expect(aiSessionLineLabel({ state: 'succeeded', exitCode: 0 }, t)).toBe(`${t('ais.line.succeeded')} (0)`);
   });
 
   it('translates classification reasons, including base:<risk>', () => {
