@@ -144,8 +144,13 @@ func TestMigrateLegacyStoreSameDirectory(t *testing.T) {
 	if err != nil || string(after) != string(before) {
 		t.Fatalf("the old database was changed or removed: %v", err)
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, dbFileName+".bak-v5")); err != nil || string(b) != "backup" {
-		t.Fatalf("backup not copied: %v", err)
+	// The plaintext backup is not duplicated; it stays under the old name
+	// and is listed (and deletable) from there.
+	if fileExists(filepath.Join(dir, dbFileName+".bak-v5")) {
+		t.Fatal("the plaintext backup was copied")
+	}
+	if b, err := os.ReadFile(oldDB + ".bak-v5"); err != nil || string(b) != "backup" {
+		t.Fatalf("old backup changed: %v", err)
 	}
 	if !fileExists(filepath.Join(dir, legacyMigratedMarker)) {
 		t.Fatal("no migration marker")
@@ -187,12 +192,17 @@ func TestMigrateLegacyStoreFromOldUserDirectory(t *testing.T) {
 	}
 	makeLegacyStore(t, legacy, "from-old-dir")
 	files := map[string]string{
-		"known_hosts":                    "host key\n",
-		"admin-token":                    "sgadm_x\n",
-		"secrets.json":                   "{}",
-		"adb-artifacts/REQ-1/shot.png":   "png",
-		legacyDBFileName + ".bak-v4":     "bak",
-		legacyDBFileName + ".bak-v4-123": "bak2",
+		"known_hosts":                  "host key\n",
+		"admin-token":                  "sgadm_x\n",
+		"secrets.json":                 "{}",
+		"adb-artifacts/REQ-1/shot.png": "png",
+	}
+	// Plaintext backups stay in the old directory (listed from there).
+	plaintext := []string{legacyDBFileName + ".bak-v4", legacyDBFileName + ".bak-v4-123", "connections.json.migrated"}
+	for _, name := range plaintext {
+		if err := os.WriteFile(filepath.Join(legacy, name), []byte("pw"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// A hot journal of the old instance lock must stay behind.
 	if err := os.WriteFile(filepath.Join(legacy, legacyDBFileName+".lock-journal"), []byte("j"), 0o600); err != nil {
@@ -228,12 +238,17 @@ func TestMigrateLegacyStoreFromOldUserDirectory(t *testing.T) {
 			t.Fatalf("old %s changed: %v", name, err)
 		}
 	}
+	for _, name := range plaintext {
+		if fileExists(filepath.Join(current, strings.Replace(name, legacyAppName+".", appName+".", 1))) {
+			t.Fatalf("plaintext backup %s was copied", name)
+		}
+	}
 	entries, err := os.ReadDir(current)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
-		if strings.Contains(e.Name(), legacyAppName) || strings.Contains(e.Name(), ".migrate-tmp") || e.Name() == legacyMigratedMarker || e.Name() == dbFileName+".lock-journal" {
+		if strings.Contains(e.Name(), legacyAppName) || strings.Contains(e.Name(), ".migrate-tmp") || e.Name() == legacyMigratedMarker || e.Name() == dbFileName+".lock-journal" || strings.Contains(e.Name(), ".bak-v") {
 			t.Fatalf("unexpected file in the new directory: %s", e.Name())
 		}
 	}

@@ -52,6 +52,9 @@ type Store struct {
 	path string
 	// lock holds the single-instance lock (<path>.lock) until Close.
 	lock *sql.DB
+	// legacyRelease drops the v1.04 locks held since openStore
+	// (holdLegacyLocks); nil when none.
+	legacyRelease func()
 	// fresh reports whether the database held no schema at all before this
 	// open (user_version 0 and an empty sqlite_master), so an empty file left
 	// by an interrupted first start still counts as new (audit #34).
@@ -112,16 +115,27 @@ func openStore(path string) (*Store, error) {
 		return nil, err
 	}
 	// v1.05: a v1.04 database (ssh-gete.sqlite) is copied in before the
-	// first open, under this database's lock (legacy_name.go).
-	if _, err := migrateLegacyStore(path); err != nil {
+	// first open, under this database's lock, and the v1.04 locks of its
+	// directories are held until Close (legacy_name.go).
+	legacyRelease, err := holdLegacyLocks(path)
+	if err != nil {
 		_ = lock.Close()
 		return nil, err
+	}
+	if _, err := migrateLegacyStore(path); err != nil {
+		legacyRelease()
+		_ = lock.Close()
+		return nil, err
+	}
+	closeLocks := func() {
+		legacyRelease()
+		_ = lock.Close()
 	}
 	if !fileExists(path) {
 		// Create the file with owner-only permissions before SQLite opens it.
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
 		if err != nil {
-			_ = lock.Close()
+			closeLocks()
 			return nil, err
 		}
 		_ = f.Close()
@@ -133,16 +147,16 @@ func openStore(path string) (*Store, error) {
 	// credential column does not linger in free pages.
 	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(on)&_pragma=secure_delete(on)")
 	if err != nil {
-		_ = lock.Close()
+		closeLocks()
 		return nil, err
 	}
 	// A single connection serializes writes so read-check-write sequences
 	// (state transitions) cannot interleave inside SQLite.
 	db.SetMaxOpenConns(1)
-	store := &Store{db: db, path: path, lock: lock}
+	store := &Store{db: db, path: path, lock: lock, legacyRelease: legacyRelease}
 	if err := store.migrate(); err != nil {
 		_ = db.Close()
-		_ = lock.Close()
+		closeLocks()
 		return nil, err
 	}
 	restrictDBFilePermissions(path)
@@ -248,6 +262,10 @@ func (s *Store) Close() error {
 	err := s.db.Close()
 	if s.lock != nil {
 		_ = s.lock.Close()
+	}
+	if s.legacyRelease != nil {
+		s.legacyRelease()
+		s.legacyRelease = nil
 	}
 	return err
 }
@@ -2135,6 +2153,17 @@ func findPlaintextBackups(dbPath string, legacyJSON ...string) ([]PlaintextBacku
 	if err != nil {
 		return nil, err
 	}
+	// v1.05: the backups and connections.json.migrated of the v1.04 name
+	// stay where they were (legacy_name.go) and are listed too.
+	legacyDBs, legacyJSONs := legacyPlaintextBackupSources(dbPath)
+	for _, db := range legacyDBs {
+		m, err := filepath.Glob(globEscape(db) + ".bak-v*")
+		if err != nil {
+			return nil, err
+		}
+		matches = append(matches, m...)
+	}
+	legacyJSON = append(append([]string(nil), legacyJSON...), legacyJSONs...)
 	var out []PlaintextBackup
 	for _, path := range matches {
 		if strings.HasSuffix(path, "-wal") || strings.HasSuffix(path, "-shm") || strings.HasSuffix(path, "-journal") {

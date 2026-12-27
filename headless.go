@@ -342,6 +342,25 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 	}
 	tokenPath := adminTokenPath(webCfg, dataDir)
 
+	// v1.05: copy a v1.04 (ssh-gete) database and its directory in now,
+	// before anything reads or creates secrets.json, admin-token or the
+	// database (legacy_name.go). --check-config only reads. The one-shot
+	// commands go on with the old database (dataDirDatabasePath) while a
+	// v1.04 process holds it.
+	if !opts.CheckConfig {
+		if err := migrateLegacyDataDir(dataDir); err != nil {
+			oneShot := opts.SetAdminPassword || opts.PrintAdminToken || opts.RotateAdminToken || opts.PrintMCPToken || opts.IssueAgentToken != ""
+			switch {
+			case oneShot && (errors.Is(err, errLegacyInUse) || errors.Is(err, errAnotherInstance)):
+				log.Printf("headless: 旧名のデータを引き継げませんでした（%v）。旧名のデータベースを使います", err)
+			case errors.Is(err, errLegacyInUse) || errors.Is(err, errAnotherInstance):
+				return fail(exitLocked, "%v", err)
+			default:
+				return fail(exitRuntime, "旧名（v1.04）のデータを引き継げません: %v", err)
+			}
+		}
+	}
+
 	// One-shot commands.
 	if opts.SetAdminPassword {
 		return setAdminPasswordCommand(deps, adminPasswordPath(webCfg, dataDir), storedMCPSecrets(dataDirDatabasePath(dataDir)))
@@ -409,7 +428,7 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 	app := NewApp()
 	if app.store == nil {
 		app.shutdown(context.Background())
-		if errors.Is(app.storeErr, errAnotherInstance) {
+		if errors.Is(app.storeErr, errAnotherInstance) || errors.Is(app.storeErr, errLegacyInUse) {
 			// A GUI on the same data holds only the database lock, not
 			// ssh-gate.lock; it is still "another process" (§1.1: exit 3).
 			return fail(exitLocked, "データベースを開けません: %s", app.storageError)
@@ -637,8 +656,9 @@ func resolveDataDir(opts CLIOptions, cfg *FileConfig) (string, error) {
 		dir, source = strings.TrimSpace(cfg.DataDir), "dataDir"
 	}
 	if dir == "" {
-		// The per-user default: openStore copies a v1.04 ssh-gete directory
-		// into it, as in the GUI (legacy_name.go).
+		// The per-user default: the v1.04 per-user directory is copied into
+		// it, as in the GUI (migrateLegacyDataDir / openStore match it by
+		// path, so exporting it as SSH_GATE_CONFIG_DIR below is fine).
 		dir, source = appConfigDir(), ""
 	}
 	abs, err := filepath.Abs(dir)
@@ -652,7 +672,9 @@ func resolveDataDir(opts CLIOptions, cfg *FileConfig) (string, error) {
 	case "dataDir":
 		abs = legacyDataDirFallback(abs)
 	case "--data-dir", "SSH_GATE_CONFIG_DIR":
-		warnLegacyDataDir(abs, source)
+		if legacyUserDirFor(abs) == "" {
+			warnLegacyDataDir(abs, source)
+		}
 	}
 	if err := os.MkdirAll(abs, 0o700); err != nil {
 		return "", fmt.Errorf("データディレクトリ %s を作れません: %w", abs, err)
