@@ -111,6 +111,12 @@ func openStore(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
+	// v1.05: a v1.04 database (ssh-gete.sqlite) is copied in before the
+	// first open, under this database's lock (legacy_name.go).
+	if _, err := migrateLegacyStore(path); err != nil {
+		_ = lock.Close()
+		return nil, err
+	}
 	if !fileExists(path) {
 		// Create the file with owner-only permissions before SQLite opens it.
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)

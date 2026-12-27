@@ -19,7 +19,12 @@ import (
 // keeps the owner's PID for people reading it; it is not removed on release
 // (removing a flock file races with a process that just opened it).
 func acquireInstanceLock(dir string) (func(), error) {
-	path := filepath.Join(dir, "ssh-gate.lock")
+	return acquireInstanceLockFile(filepath.Join(dir, instanceLockName))
+}
+
+// acquireInstanceLockFile is acquireInstanceLock on an explicit lock file
+// (legacy_name.go also probes the v1.04 name, ssh-gete.lock).
+func acquireInstanceLockFile(path string) (func(), error) {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err

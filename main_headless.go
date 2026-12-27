@@ -17,6 +17,7 @@ import (
 var assets embed.FS
 
 func main() {
+	applyLegacyEnv() // v1.04 SSH_GETE_* (legacy_name.go)
 	opts, err := parseCLI(os.Args[1:], false)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ssh-gate: %v\n\n%s", err, cliUsage())

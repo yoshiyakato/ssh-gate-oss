@@ -688,6 +688,10 @@ func applyConfigEnv(c *FileConfig) error {
 		return nil
 	}
 	v, ok := os.LookupEnv(c.MCP.TokenEnv)
+	if (!ok || strings.TrimSpace(v) == "") && c.MCP.TokenEnv == legacyEnvPrefix+"TOKEN" && strings.TrimSpace(os.Getenv("SSH_GATE_TOKEN")) != "" {
+		// v1.04 config naming the old variable, environment already renamed.
+		return nil
+	}
 	if !ok || strings.TrimSpace(v) == "" {
 		return fmt.Errorf("mcp.tokenEnv の環境変数 %s が設定されていません", c.MCP.TokenEnv)
 	}

@@ -2399,7 +2399,7 @@ func fileExists(path string) bool {
 }
 
 func defaultDatabasePath() string {
-	return configFile("ssh-gate.sqlite")
+	return configFile(dbFileName)
 }
 
 func defaultLegacyConnectionsPath() string {

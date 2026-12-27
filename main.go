@@ -15,6 +15,7 @@ import (
 var assets embed.FS
 
 func main() {
+	applyLegacyEnv() // v1.04 SSH_GETE_* (legacy_name.go)
 	if code, handled := runCLIFromGUI(os.Args[1:]); handled {
 		os.Exit(code)
 	}

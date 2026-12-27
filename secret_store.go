@@ -88,6 +88,17 @@ func selectSecretStore(backend string, testBinary bool) SecretStore {
 	return newOSSecretStore(keyringServiceName())
 }
 
+// newOSSecretStore is the OS keychain store under keyringServiceName.
+// When that is the default name, items saved by v1.04 under the legacy
+// service name ("ssh-gete") are still found (osSecretStore.legacyService).
+func newOSSecretStore(service string) SecretStore {
+	s := newOSSecretStoreWith(service, goKeyring{})
+	if service == defaultKeyringService {
+		s.legacyService = legacyServiceName
+	}
+	return s
+}
+
 // passwordAccount is the account name of a connection's password. It is
 // keyed by the immutable connection ID, so renames keep the item and no host
 // or user name shows up in the keychain.
@@ -175,6 +186,12 @@ func (goKeyring) Delete(service, user string) error        { return keyring.Dele
 type osSecretStore struct {
 	service string
 	backend keyringBackend
+	// legacyService (v1.05): a Get that finds nothing under service reads
+	// this service (v1.04 saved everything under "ssh-gete") and, on
+	// success, copies the item to service. The old item is kept, so v1.04
+	// still finds it; Delete removes both, so a deleted secret does not come
+	// back from the old name.
+	legacyService string
 
 	mu    sync.Mutex
 	locks map[string]*accountLock
@@ -190,10 +207,6 @@ type secretCall struct {
 	done  chan struct{}
 	value string
 	err   error
-}
-
-func newOSSecretStore(service string) SecretStore {
-	return newOSSecretStoreWith(service, goKeyring{})
 }
 
 func newOSSecretStoreWith(service string, backend keyringBackend) *osSecretStore {
@@ -249,7 +262,7 @@ func (s *osSecretStore) Get(ctx context.Context, account string) (string, error)
 		l := s.ref(account)
 		go func() {
 			l.ch <- struct{}{} // detached: waits for an in-flight Set/Delete
-			v, err := s.backend.Get(s.service, account)
+			v, err := s.getWithLegacy(account)
 			<-l.ch
 			s.unref(account, l)
 			call.value, call.err = v, mapKeyringError(err)
@@ -269,6 +282,29 @@ func (s *osSecretStore) Get(ctx context.Context, account string) (string, error)
 	}
 }
 
+// getWithLegacy is the blocking read of Get, run while the account is held.
+func (s *osSecretStore) getWithLegacy(account string) (string, error) {
+	v, err := s.backend.Get(s.service, account)
+	if s.legacyService == "" || !errors.Is(err, keyring.ErrNotFound) {
+		return v, err
+	}
+	old, lerr := s.backend.Get(s.legacyService, account)
+	if lerr != nil {
+		// Report the miss under the current name; a failure of the legacy
+		// lookup is logged, not returned, unless the current one failed too.
+		if !errors.Is(lerr, keyring.ErrNotFound) {
+			log.Printf("keychain: 旧名 %s の項目を読めません: %v", s.legacyService, lerr)
+		}
+		return v, err
+	}
+	if serr := s.backend.Set(s.service, account, old); serr != nil {
+		log.Printf("keychain: 旧名 %s の項目を %s にコピーできません（次回も旧名から読みます）: %v", s.legacyService, s.service, serr)
+	} else if got, gerr := s.backend.Get(s.service, account); gerr != nil || got != old {
+		log.Printf("keychain: %s へのコピーを読み返せません（次回も旧名から読みます）", s.service)
+	}
+	return old, nil
+}
+
 func (s *osSecretStore) Set(ctx context.Context, account, secret string) error {
 	if account == "" {
 		return fmt.Errorf("%w: empty account", ErrSecretUnavailable)
@@ -280,7 +316,20 @@ func (s *osSecretStore) Delete(ctx context.Context, account string) error {
 	if account == "" {
 		return nil
 	}
-	err := s.write(ctx, account, func() error { return s.backend.Delete(s.service, account) })
+	err := s.write(ctx, account, func() error {
+		err := s.backend.Delete(s.service, account)
+		if s.legacyService == "" {
+			return err
+		}
+		lerr := s.backend.Delete(s.legacyService, account)
+		if lerr == nil || errors.Is(lerr, keyring.ErrNotFound) {
+			return err
+		}
+		if err == nil || errors.Is(err, keyring.ErrNotFound) {
+			return lerr
+		}
+		return err
+	})
 	if errors.Is(err, ErrSecretNotFound) {
 		return nil
 	}

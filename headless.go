@@ -323,6 +323,9 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 	if opts.ConfigPath != "" {
 		c, err := loadConfigFile(opts.ConfigPath)
 		if err != nil {
+			if hint := legacyConfigHint(opts.ConfigPath); hint != "" {
+				return fail(exitUsage, "%v\n%s", err, hint)
+			}
 			return fail(exitUsage, "%v", err)
 		}
 		cfg = c
@@ -341,7 +344,7 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 
 	// One-shot commands.
 	if opts.SetAdminPassword {
-		return setAdminPasswordCommand(deps, adminPasswordPath(webCfg, dataDir), storedMCPSecrets(filepath.Join(dataDir, "ssh-gate.sqlite")))
+		return setAdminPasswordCommand(deps, adminPasswordPath(webCfg, dataDir), storedMCPSecrets(dataDirDatabasePath(dataDir)))
 	}
 	if opts.PrintAdminToken || opts.RotateAdminToken {
 		if deps.adminToken == nil {
@@ -359,10 +362,10 @@ func runHeadlessWith(ctx context.Context, opts CLIOptions, dist fs.FS, deps head
 		return exitOK
 	}
 	if opts.PrintMCPToken {
-		return printMCPTokenCommand(out, errOut, filepath.Join(dataDir, "ssh-gate.sqlite"))
+		return printMCPTokenCommand(out, errOut, dataDirDatabasePath(dataDir))
 	}
 	if opts.IssueAgentToken != "" {
-		return issueAgentTokenCommand(out, errOut, filepath.Join(dataDir, "ssh-gate.sqlite"), opts.IssueAgentToken)
+		return issueAgentTokenCommand(out, errOut, dataDirDatabasePath(dataDir), opts.IssueAgentToken)
 	}
 	if opts.CheckConfig {
 		return checkConfigCommand(out, errOut, cfg, dataDir)
@@ -623,22 +626,33 @@ func headlessShutdown(app *App, web headlessWeb, closeAudit func(time.Duration),
 }
 
 // resolveDataDir: --data-dir > SSH_GATE_CONFIG_DIR > dataDir in the file >
-// appConfigDir(). The result is exported as SSH_GATE_CONFIG_DIR, which is
+// appConfigDir() (for v1.04 data see legacyDataDirFallback). The result is exported as SSH_GATE_CONFIG_DIR, which is
 // all NewApp reads, and created 0700.
 func resolveDataDir(opts CLIOptions, cfg *FileConfig) (string, error) {
-	dir := strings.TrimSpace(opts.DataDir)
+	dir, source := strings.TrimSpace(opts.DataDir), "--data-dir"
 	if dir == "" {
-		dir = strings.TrimSpace(os.Getenv("SSH_GATE_CONFIG_DIR"))
+		dir, source = strings.TrimSpace(os.Getenv("SSH_GATE_CONFIG_DIR")), "SSH_GATE_CONFIG_DIR"
 	}
 	if dir == "" && cfg != nil {
-		dir = strings.TrimSpace(cfg.DataDir)
+		dir, source = strings.TrimSpace(cfg.DataDir), "dataDir"
 	}
 	if dir == "" {
-		dir = appConfigDir()
+		// The per-user default: openStore copies a v1.04 ssh-gete directory
+		// into it, as in the GUI (legacy_name.go).
+		dir, source = appConfigDir(), ""
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return "", fmt.Errorf("データディレクトリ %s: %w", dir, err)
+	}
+	// v1.05: a .../ssh-gate dataDir from the config file falls back to the
+	// v1.04 .../ssh-gete directory that holds the data (used in place, not
+	// moved); --data-dir and the environment always win, with a hint.
+	switch source {
+	case "dataDir":
+		abs = legacyDataDirFallback(abs)
+	case "--data-dir", "SSH_GATE_CONFIG_DIR":
+		warnLegacyDataDir(abs, source)
 	}
 	if err := os.MkdirAll(abs, 0o700); err != nil {
 		return "", fmt.Errorf("データディレクトリ %s を作れません: %w", abs, err)
@@ -682,7 +696,7 @@ func warnKeychainUnavailable(app *App) {
 // checkConfigCommand is --check-config: validate (already done), then show
 // what applyConfig would do, without writing the database.
 func checkConfigCommand(out, errOut io.Writer, cfg *FileConfig, dataDir string) int {
-	app, closeStore, err := checkConfigApp(filepath.Join(dataDir, "ssh-gate.sqlite"))
+	app, closeStore, err := checkConfigApp(dataDirDatabasePath(dataDir))
 	if err != nil {
 		fmt.Fprintf(errOut, "ssh-gate: %v\n", err)
 		return exitRuntime
@@ -755,7 +769,10 @@ var errHeadlessLocked = errors.New("同じデータディレクトリで別の s
 // longer running is stale and taken over. (An flock / LockFileEx lock, which
 // the OS releases on a crash, can replace it through headlessDeps.lock.)
 func acquireDataDirLock(dir string) (func(), error) {
-	path := filepath.Join(dir, "ssh-gate.lock")
+	return acquireDataDirLockFile(filepath.Join(dir, instanceLockName))
+}
+
+func acquireDataDirLockFile(path string) (func(), error) {
 	self := strconv.Itoa(os.Getpid())
 	for attempt := 0; attempt < 3; attempt++ {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
