@@ -30,8 +30,9 @@ import {
   resetAgentsState,
   scopeLabels,
 } from './agents.js';
+import { MCPCMD_I18N } from './mcpcommands.js';
 
-const I18N = mergeI18n(AGENTS_I18N, MODEL_I18N);
+const I18N = mergeI18n(AGENTS_I18N, MODEL_I18N, MCPCMD_I18N);
 const tFor = (lang) => (key, vars) => interpolate(I18N[lang][key] ?? key, vars);
 const NOW = Date.parse('2026-10-28T10:00:00Z');
 const SECRET = 'sga_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -263,6 +264,39 @@ describe('issuing a token', () => {
 
     document.body.innerHTML = '<div id="agents-root"></div>';
     mountAgentsSection(document.querySelector('#agents-root'), ctx);
+    expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  // u01: the issued token comes with a ready-to-paste claude mcp add line,
+  // and the section shows --issue-agent-token for each OS.
+  it('offers the claude mcp add line and the terminal commands (u01)', async () => {
+    const ctx = makeCtx('ja');
+    ctx.state.settingsMcp = {
+      localURL: 'http://127.0.0.1:8787/mcp', lanURL: 'http://192.0.2.7:8787/mcp', lanReachable: true,
+      bearerEnabled: true, hostOS: 'darwin', cliPath: '/Applications/ssh-gete.app/Contents/MacOS/ssh-gete',
+      dataDir: '/Users/me/Library/Application Support/ssh-gete',
+    };
+    await mount(ctx);
+    const cli = () => document.querySelector('.agents-cli-commands');
+    expect([...cli().querySelectorAll('[data-os]')].map((row) => row.dataset.os)).toEqual(['darwin', 'linux', 'windows']);
+    expect(cli().querySelector('[data-os="darwin"] code').textContent)
+      .toBe("/Applications/ssh-gete.app/Contents/MacOS/ssh-gete --data-dir '/Users/me/Library/Application Support/ssh-gete' --issue-agent-token '<エージェント名>'");
+    // Typing a name updates the commands.
+    const input = document.querySelector('#agents-issue-name');
+    input.value = 'codex';
+    handleAgentsInput({ target: input });
+    expect(cli().querySelector('[data-os="linux"] code').textContent).toBe('ssh-gete --issue-agent-token codex');
+
+    App.IssueAgentToken.mockResolvedValue({ ok: true, message: 'ok', token: SECRET });
+    await issue(ctx, 'codex');
+    await flush();
+    const add = document.querySelector('#agents-add-code').textContent;
+    expect(add).toBe(`claude mcp add --transport http ssh-gete http://192.0.2.7:8787/mcp --header "Authorization: Bearer ${SECRET}"`);
+    await handleAgentsClick(click('.agents-add-command [data-action="agents-copy-cmd"]'), ctx);
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(add);
+    await handleAgentsClick(click('.agents-cli-commands [data-os="windows"] [data-action="agents-copy-cmd"]'), ctx);
+    expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith("& 'ssh-gete.exe' --issue-agent-token 'codex' | Write-Output");
+    forgetIssuedAgentToken();
     expect(document.body.innerHTML).not.toContain(SECRET);
   });
 

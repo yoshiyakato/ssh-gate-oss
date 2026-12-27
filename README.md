@@ -73,6 +73,23 @@ go test ./...   # バックエンドのテスト
 
 アプリを起動し、「MCP待受設定」で待受を有効化します（既定 `http://127.0.0.1:8787/mcp`）。MCP クライアント側に、GUI が生成する `mcpServers` 設定（Bearer 有効時は `Authorization` ヘッダ付き）を貼り付けます。
 
+Claude Code なら、設定画面の「エージェントをつなぐ」に出る次の1行をコピーして実行するだけです（URL はこの端末の IP とポート入り）。
+
+```sh
+claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp --header "Authorization: Bearer <token>"
+```
+
+トークンは ssh-gete が動いている端末で、起動したまま表示できます（画面に macOS / Linux / Windows 用のコマンドが出ます）。
+
+| 取り出すもの | コマンド |
+|---|---|
+| 共有 Bearer トークン（管理者用） | `ssh-gete --print-mcp-token` |
+| エージェントトークン（発行・作り直し） | `ssh-gete --issue-agent-token <名前>` |
+| Web 管理画面の管理トークン（headless） | `ssh-gete --print-admin-token` |
+
+- トークンを作り直しても、前のトークンは「作り直し後の旧トークン猶予」（既定 10 分）の間は使えます。その間に設定を差し替えてください。
+- 401 の応答には理由（`token_mismatch` / `token_rotated` / `token_revoked` など）と、このサーバーの待受ポートが入ります。`token_mismatch` のときは、別のポートで動く別の ssh-gete に向けていないかを確かめてください。
+
 提供ツール：
 
 | ツール | 役割 |

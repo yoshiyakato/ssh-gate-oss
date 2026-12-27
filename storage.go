@@ -965,6 +965,7 @@ func (s *Store) saveMCPSettings(settings MCPSettings, token string) error {
 func mcpSettingsPayload(settings MCPSettings) (string, error) {
 	settings.TokenInput = ""
 	settings.TokenPreview = ""
+	settings.HostOS, settings.CLIPath, settings.DataDir, settings.Headless, settings.PrevTokenUntil = "", "", "", false, ""
 	payload, err := json.Marshal(settings)
 	return string(payload), err
 }

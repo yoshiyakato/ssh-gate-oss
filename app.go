@@ -83,6 +83,12 @@ type App struct {
 	// agentTokens maps agent name to its per-agent token (hash only). A
 	// request authenticated with one may use that agent's approval bypass.
 	agentTokens map[string]AgentToken
+	// tokenUX (guarded by a.mu) holds replaced tokens' grace and the
+	// reasons of retired ones (token_ux.go, u01).
+	tokenUX tokenUX
+	// headless is set by runHeadless; the settings page shows the admin
+	// token command only then.
+	headless bool
 	// policyMu serializes agent policy and token mutations across the
 	// SQLite write and the in-memory publish, so concurrent grant/revoke or
 	// issue/revoke end in the same order in both. It is taken before a.mu
@@ -336,6 +342,16 @@ type MCPSettings struct {
 	LANURL        string `json:"lanURL"`
 	LANReachable  bool   `json:"lanReachable"`
 	BypassAllowed bool   `json:"bypassAllowed"`
+	// TokenGraceMinutes is how long a replaced token (shared or per-agent)
+	// keeps working (u01). 0 turns the grace off.
+	TokenGraceMinutes int `json:"tokenGraceMinutes"`
+	// Derived, never persisted (u01): what the settings page needs for the
+	// command lines that print a token on this machine.
+	HostOS         string `json:"hostOS"`
+	CLIPath        string `json:"cliPath"`
+	DataDir        string `json:"dataDir"`
+	Headless       bool   `json:"headless"`
+	PrevTokenUntil string `json:"prevTokenUntil"`
 }
 
 type DashboardData struct {
@@ -561,6 +577,7 @@ func NewApp() *App {
 		for _, token := range tokens {
 			app.agentTokens[token.AgentName] = token
 		}
+		app.markAgentTokensSynced(store)
 	}
 	// Pending rows written before expires_at existed get a full lifetime from
 	// now, instead of expiring the moment the update is installed.
@@ -1548,8 +1565,10 @@ func (a *App) SaveMCPSettings(settings MCPSettings) ActionResult {
 		a.mu.Unlock()
 		return ActionResult{OK: false, Code: "storage", Message: fmt.Sprintf("MCP設定のSQLite保存に失敗しました: %v", err)}
 	}
+	previous := a.effectiveTokenLocked()
 	a.mcp = settings
 	a.mcpToken = token
+	a.retireSharedTokenLocked(previous, a.effectiveTokenLocked())
 	a.mu.Unlock()
 
 	if err := a.restartMCPServerLocked(); err != nil {
@@ -1582,8 +1601,10 @@ func (a *App) GenerateMCPToken() ActionResult {
 		a.mu.Unlock()
 		return ActionResult{OK: false, Code: "storage", Message: fmt.Sprintf("MCP設定のSQLite保存に失敗しました: %v", err)}
 	}
+	previous := a.mcpToken
 	a.mcp = settings
 	a.mcpToken = token
+	a.retireSharedTokenLocked(previous, token)
 	a.mu.Unlock()
 
 	if pathErr != nil {
@@ -1641,6 +1662,7 @@ func (a *App) mcpSnapshotLocked() MCPSettings {
 	settings.ConnectedAgents = a.connectedAgentsLocked()
 	settings.BypassAllowed = settings.BearerEnabled && a.effectiveTokenLocked() != ""
 	fillConnectURLs(&settings)
+	a.fillTokenCLIHintsLocked(&settings)
 	return settings
 }
 
@@ -1909,6 +1931,9 @@ func (a *App) issueAgentToken(agentName string, bypass *bool) ActionResult {
 		return ActionResult{OK: false, Code: "storage", Message: fmt.Sprintf("%s のトークンを保存できません: %v", agentName, err)}
 	}
 	a.mu.Lock()
+	if prev, ok := a.agentTokens[agentName]; ok && prev.TokenHash != token.TokenHash {
+		a.retireAgentTokenLocked(agentName, prev.TokenHash, false)
+	}
 	a.agentTokens[agentName] = token
 	a.mu.Unlock()
 	return ActionResult{
@@ -1936,6 +1961,7 @@ func (a *App) RevokeAgentToken(agentName string) ActionResult {
 		}
 	}
 	a.mu.Lock()
+	a.retireAgentTokenLocked(agentName, a.agentTokens[agentName].TokenHash, true)
 	delete(a.agentTokens, agentName)
 	a.mu.Unlock()
 	note := ""
@@ -1980,7 +2006,9 @@ func (a *App) lookupAgentToken(presented string) (string, string, bool) {
 	if !strings.HasPrefix(presented, agentTokenPrefix) {
 		return "", "", false
 	}
-	want := []byte(hashAgentToken(presented))
+	a.syncExternalAgentTokens()
+	hash := hashAgentToken(presented)
+	want := []byte(hash)
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	var match AgentToken
@@ -1990,7 +2018,15 @@ func (a *App) lookupAgentToken(presented string) (string, string, bool) {
 			match, found = token, true
 		}
 	}
-	return match.AgentName, match.TokenHash, found
+	if found {
+		return match.AgentName, match.TokenHash, true
+	}
+	// A replaced token still in its grace (u01). The caller is bound to the
+	// old hash, which agentBypassCovers never accepts: no bypass with it.
+	if name, ok := a.agentGraceLookupLocked(hash); ok {
+		return name, hash, true
+	}
+	return "", "", false
 }
 
 // authenticateMCP establishes the caller of an MCP (or audit) request. A
@@ -2007,6 +2043,10 @@ func (a *App) authenticateMCP(r *http.Request, settings MCPSettings, sharedToken
 		return mcpCaller{}, true
 	}
 	if checkBearer(r, sharedToken) {
+		return mcpCaller{Shared: true}, true
+	}
+	// The previous shared Bearer, while its grace lasts (u01).
+	if presented, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); found && a.sharedGraceMatches(presented) {
 		return mcpCaller{Shared: true}, true
 	}
 	return mcpCaller{}, false
@@ -2379,6 +2419,7 @@ func defaultMCPSettings(path string) MCPSettings {
 		RequireApprovalWriteOp: true,
 		ConfigPath:             path,
 		Status:                 "停止中",
+		TokenGraceMinutes:      defaultTokenGraceMinutes,
 	}
 }
 
@@ -2439,6 +2480,7 @@ func sanitizeMCPSettings(settings MCPSettings, token string, status string, last
 		origins = append(origins, origin)
 	}
 	settings.AllowedOrigins = origins
+	settings.TokenGraceMinutes = normalizeTokenGraceMinutes(settings.TokenGraceMinutes)
 	settings.TokenConfigured = token != ""
 	settings.TokenPreview = maskToken(token)
 	settings.TokenInput = ""

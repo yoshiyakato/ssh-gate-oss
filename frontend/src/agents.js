@@ -20,6 +20,9 @@ import {
   RevokeAllAgentApprovalBypasses,
   SetAgentBypassMaxRisk,
 } from '../wailsjs/go/main/App';
+import { MCP_SERVER_KEY, claudeMcpAddCommand, mcpEndpoint, tokenPrintCommands } from './mcpcommands.js';
+
+export { MCP_SERVER_KEY, mcpEndpoint };
 
 export const AGENTS_I18N = {
   ja: {
@@ -77,6 +80,10 @@ export const AGENTS_I18N = {
     'agents.config.placeholder': '<エージェント用トークン>',
     'agents.config.copy': '設定例をコピー',
     'agents.copied': 'コピーしました',
+    'agents.add.title': 'Claude Code に登録するコマンド（このエージェントのトークン入り）',
+    'agents.add.copy': '登録コマンドをコピー',
+    'agents.cli.title': 'エージェントトークンを端末で発行・表示する',
+    'agents.cli.help': 'ssh-gete が動いている端末で実行します（起動したままで使えます）。同じ名前のトークンがあれば作り直し、前のトークンは猶予の間だけ使えます。承認省略の付与は画面で行います。',
     'agents.confirm.cancel': 'キャンセル',
     'agents.confirm.close': '閉じる',
     'agents.confirm.reissue.title': 'トークンを再発行しますか？',
@@ -149,6 +156,10 @@ export const AGENTS_I18N = {
     'agents.config.placeholder': '<agent token>',
     'agents.config.copy': 'Copy example',
     'agents.copied': 'Copied',
+    'agents.add.title': 'Command to register with Claude Code (with this agent\'s token)',
+    'agents.add.copy': 'Copy command',
+    'agents.cli.title': 'Issue and show an agent token in a terminal',
+    'agents.cli.help': 'Run it on the machine where ssh-gete runs (it works while ssh-gete is running). An existing token of that name is re-issued; the previous one works only during the grace period. Grant approval bypass on screen.',
     'agents.confirm.cancel': 'Cancel',
     'agents.confirm.close': 'Close',
     'agents.confirm.reissue.title': 'Reissue the token?',
@@ -168,8 +179,6 @@ export const AGENTS_I18N = {
   },
 };
 
-// The mcpServers key written to ~/.claude.json; it matches main.js agentConfig.
-export const MCP_SERVER_KEY = 'ssh-gete';
 
 // A mount within this window reuses the lists instead of fetching again, so
 // a settings re-render right after an action does not refetch twice.
@@ -230,11 +239,6 @@ export function scopeLabels(scopeConnIds, connections, t) {
   if (!ids.length) return [t('agents.bypass.scopeAll')];
   const names = new Map((connections ?? []).map((conn) => [conn.id, conn.name || conn.id]));
   return ids.map((id) => (names.has(id) ? names.get(id) : t('agents.bypass.scopeUnknown', { id })));
-}
-
-export function mcpEndpoint(mcp) {
-  const settings = mcp ?? {};
-  return settings.localURL || `http://127.0.0.1:${settings.port || 8787}${settings.mcpPath || '/mcp'}`;
 }
 
 // claudeConfigExample is the ~/.claude.json snippet for one agent. The token
@@ -326,6 +330,7 @@ function renderIssued(ctx) {
       tokenInput,
       actionButton('agents-copy-token', t('agents.issued.copy'), { className: 'btn-outline-secondary', iconName: 'bi-copy' }),
     ),
+    renderAddCommand(ctx, claudeMcpAddCommand(settingsMcp(ctx), token, t('agents.config.placeholder'))),
     el('div', { className: 'mt-2 text-end' },
       actionButton('agents-hide-token', t('agents.issued.close'), { className: 'btn-outline-danger btn-sm', iconName: 'bi-eye-slash' }),
     ),
@@ -449,6 +454,38 @@ function renderConfig(ctx) {
     ),
     el('div', { className: 'form-text mt-0 mb-2' }, t('agents.config.help')),
     el('pre', { className: 'command-block mb-0' }, el('code', { id: 'agents-config-code' }, config)),
+    renderCLICommands(ctx),
+  );
+}
+
+// renderAddCommand is the ready-to-paste `claude mcp add` line (u01).
+function renderAddCommand(ctx, command) {
+  const { t } = ctx;
+  return el('div', { className: 'mt-2 agents-add-command' },
+    el('div', { className: 'd-flex align-items-center justify-content-between gap-2 mb-1' },
+      el('span', { className: 'small fw-bold' }, t('agents.add.title')),
+      actionButton('agents-copy-cmd', t('agents.add.copy'), { iconName: 'bi-copy', data: { copy: command } }),
+    ),
+    el('pre', { className: 'command-block mb-0' }, el('code', { id: 'agents-add-code' }, command)),
+  );
+}
+
+// renderCLICommands shows `--issue-agent-token` for macOS / Linux / Windows,
+// this machine's OS first (u01).
+function renderCLICommands(ctx) {
+  const { t } = ctx;
+  const name = agents.issued?.agentName || agents.draftName.trim() || t('mcpcmd.agentPlaceholder');
+  return el('div', { className: 'mt-3 agents-cli-commands' },
+    el('div', { className: 'fw-bold mb-1' }, t('agents.cli.title')),
+    el('div', { className: 'form-text mt-0 mb-2' }, t('agents.cli.help')),
+    ...tokenPrintCommands(settingsMcp(ctx), 'agent', name).map(({ os, current, command }) =>
+      el('div', { className: 'mb-2', 'data-os': os },
+        el('div', { className: 'd-flex align-items-center justify-content-between gap-2' },
+          el('span', { className: 'small' }, t(`mcpcmd.os.${os}`), current ? ` (${t('mcpcmd.thisHost')})` : ''),
+          actionButton('agents-copy-cmd', t('mcpcmd.copy'), { iconName: 'bi-copy', data: { copy: command } }),
+        ),
+        el('pre', { className: 'command-block mb-0' }, el('code', {}, command)),
+      )),
   );
 }
 
@@ -747,7 +784,11 @@ export async function handleAgentsClick(event, ctx) {
   const action = target.dataset.action;
   const agentName = target.dataset.agentName ?? '';
   if (action === 'agents-issue') return true;
-  if (agents.busy && action !== 'agents-copy-token' && action !== 'agents-copy-config' && action !== 'agents-hide-token') return true;
+  if (agents.busy && action !== 'agents-copy-token' && action !== 'agents-copy-config' && action !== 'agents-copy-cmd' && action !== 'agents-hide-token') return true;
+  if (action === 'agents-copy-cmd') {
+    await copyText(target.dataset.copy ?? '', ctx);
+    return true;
+  }
   if (action === 'agents-copy-token') {
     if (agents.issued) await copyText(agents.issued.token, ctx);
     return true;
@@ -805,6 +846,9 @@ export async function handleAgentsChange(event, ctx) {
 export function handleAgentsInput(event) {
   if (event?.target?.id !== 'agents-issue-name') return false;
   agents.draftName = event.target.value;
+  // The terminal commands name the agent being typed (u01).
+  const cli = mountedRoot?.querySelector?.('.agents-cli-commands');
+  if (cli && mountedCtx) cli.replaceWith(renderCLICommands(mountedCtx));
   if (agents.inputError) {
     agents.inputError = '';
     event.target.classList.remove('is-invalid');
