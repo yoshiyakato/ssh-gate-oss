@@ -14,6 +14,7 @@
 - 適用: `execute_command` は承認・リスク判定の後、実行の直前に `cd -- <dir> || { echo ...; exit 201; }`・`export PATH=...:"$PATH"`・`export NAME='値'` を前に付ける（`executeSSH`）。要求の `command` / `executed_command` はエージェントの文字列のまま（`modified_by_human` に影響しない）。移動できなければコマンドは実行せず終了コード 201。
 - AI セッション exec モードは最初の `pwd -P` の前に同じ export と cd を流し、初期 cwd を `workDir` にする。各行の台本ではゲートウェイ自身の cwd・上書き環境より前に export を置くので、エージェントの `export` / `unset` が勝つ。接続先の変数はゲートウェイの環境上書きに入れないため、行のリスクは上がらない。`workDir` に入れないときは `connect_failed`（error_kind `workdir_missing`）。shell モードは初期化行の前に `cd ... 2>/dev/null; export ...;` を付ける（入れなければ元のフォルダのまま）。
 - リモートのログインシェルは POSIX 互換（sh / bash / zsh / dash）が前提。
+- `env` の値は秘密にならない。`list_hosts` は名前しか返さないが、エージェントは `printenv` / `env`（Low リスク）で値を読め、bypass や AI セッションの自動承認で人の目を通らないこともある。DB にも平文で入る。秘密は書かない（GUI・Web 画面の説明と `docs/headless.md` にも同じ注意）。
 
 **list_hosts**: ssh の行に `cwd`・`path_prepend`・`env_names`（名前だけ。値は返さない）・`ai_session_available`（AI セッション機能が有効か）・`ai_session_shell`（mode=shell を許可済みか）を足す。serial の行は従来どおり 4 項目だけ。
 
