@@ -254,3 +254,4 @@ docker run -d --name ssh-gete \
 | ログインしてもすぐログイン画面に戻る | ブラウザでこのサイトのデータ（localStorage）が禁止されていないか |
 | Docker で「ロックを取れません」や EACCES で止まる | `/data` に bind mount したホストのディレクトリが uid 65532 のものか |
 | タブを増やすと固まる | 平文 HTTP の同時接続数の制限。TLS にする |
+| MCP の結果に `warning`（agent_name does not match the agent token）が出る | エージェント用トークンの名前と `agent_name` が違う。要求はトークン側の名前で承認キューに入っている。`agent_name` を省略するかトークン名に揃えると承認省略も効く（GUI 版も同じ） |

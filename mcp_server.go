@@ -417,14 +417,50 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 	if args.TimeoutSeconds < 0 || args.TimeoutSeconds > 3600 {
 		return nil, invalidParams("timeout_seconds must be 1-3600")
 	}
-	agentName := commandAgentName(args)
-	if caller.Agent != "" {
-		if agentName == "" {
-			agentName = caller.Agent
-		} else if agentName != caller.Agent {
-			return toolError("unauthorized_bypass", "agent_name does not match the agent token", nil), nil
-		}
+	agentName, warning := resolveTokenAgentName(caller, commandAgentName(args))
+	if warning != "" {
+		// u08: the token, not the self-declared name, identifies the agent.
+		// The request goes on under the token's name, but a mismatch is
+		// never approval-bypassed: it is queued for a human, who sees it.
+		args.ForceQueue = true
+		result, rpcErr := a.executeCommandToolAs(ctx, caller, args, agentName)
+		return withToolWarning(result, warning+"; because of the mismatch the request was queued for human approval (no approval bypass)"), rpcErr
 	}
+	return a.executeCommandToolAs(ctx, caller, args, agentName)
+}
+
+// resolveTokenAgentName applies the agent token's name (u08). With an agent
+// token, an empty agent_name becomes the token's name, and a different one is
+// overwritten by it with a warning instead of an error. Without an agent
+// token (shared token or none) the declared name is kept as is.
+func resolveTokenAgentName(caller mcpCaller, declared string) (name string, warning string) {
+	declared = strings.TrimSpace(declared)
+	if caller.Agent == "" || declared == "" || declared == caller.Agent {
+		if caller.Agent != "" {
+			return caller.Agent, ""
+		}
+		return declared, ""
+	}
+	return caller.Agent, fmt.Sprintf("agent_name %q does not match the agent token; used the token's name %q instead (omit agent_name or set it to %q)",
+		declared, caller.Agent, caller.Agent)
+}
+
+// withToolWarning adds a "warning" field to a tool result built by
+// toolResult/toolError (structuredContent and its text copy).
+func withToolWarning(result any, warning string) any {
+	m, ok := result.(map[string]any)
+	if !ok || warning == "" {
+		return result
+	}
+	value, ok := m["structuredContent"].(map[string]any)
+	if !ok {
+		return result
+	}
+	value["warning"] = warning
+	return toolResult(value, m["isError"] == true)
+}
+
+func (a *App) executeCommandToolAs(ctx context.Context, caller mcpCaller, args executeCommandArgs, agentName string) (any, *rpcError) {
 	if agentName == "" {
 		return nil, invalidParams("agent_name is required")
 	}
@@ -433,7 +469,7 @@ func (a *App) executeCommandTool(ctx context.Context, caller mcpCaller, args exe
 	// name and take its client_request_id first, so the real agent's retry
 	// would be answered with someone else's request (deduplicated).
 	if caller.Agent == "" && a.agentHasToken(agentName) {
-		return toolError("unauthorized_bypass", "this agent_name has its own agent token; authenticate with that token", nil), nil
+		return toolError("unauthorized_bypass", fmt.Sprintf("agent_name %q has its own agent token; authenticate with that token (Authorization: Bearer <%s's agent token>), or use a different agent_name", agentName, agentName), nil), nil
 	}
 
 	// The key lock spans lookup and creation so concurrent retries with the
@@ -798,13 +834,15 @@ func (a *App) commandHistoryTool(caller mcpCaller, args historyArgs) (any, *rpcE
 	if args.State != "" && !slices.Contains(requestStates, args.State) {
 		return nil, invalidParams("unknown state: " + args.State)
 	}
-	agent := strings.TrimSpace(args.AgentName)
-	if caller.Agent != "" {
-		if agent != "" && agent != caller.Agent {
-			return toolError("unauthorized_bypass", "agent_name does not match the agent token", nil), nil
-		}
-		agent = caller.Agent
+	agent, warning := resolveTokenAgentName(caller, args.AgentName)
+	if warning != "" {
+		result, rpcErr := a.commandHistoryToolAs(caller, args, limit, agent)
+		return withToolWarning(result, warning), rpcErr
 	}
+	return a.commandHistoryToolAs(caller, args, limit, agent)
+}
+
+func (a *App) commandHistoryToolAs(caller mcpCaller, args historyArgs, limit int, agent string) (any, *rpcError) {
 	if args.AllAgents {
 		if !a.bearerAuthenticated(caller) {
 			return toolError("unauthorized_bypass", "all_agents requires Bearer authentication", nil), nil
@@ -903,6 +941,7 @@ func mcpTools() []map[string]any {
 		"message":        str("エラーの説明"),
 		"candidates":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": maxCandidates, "description": "候補の接続先名"},
 		"retry_after_ms": map[string]any{"type": "integer", "description": "server_busy のとき、再試行までの目安（ミリ秒）"},
+		"warning":        str("警告（止めずに続行したときの理由。例: agent_name がエージェント用トークンの名前と違ったのでトークン側の名前に置き換えた）"),
 	}
 	requestProps := map[string]any{
 		"request_id":        str("要求 ID"),
@@ -964,7 +1003,7 @@ func mcpTools() []map[string]any {
 			"host":              str("接続先名（list_hosts の name）"),
 			"command":           str("実行するコマンド"),
 			"reason":            str("実行理由（承認者に表示されます）"),
-			"agent_name":        str("要求元エージェント名。例: claude-desktop, codex-local（エージェント用トークンで認証した場合は省略可、指定するならトークンの名前と一致させる）"),
+			"agent_name":        str("要求元エージェント名。例: claude-desktop, codex-local（エージェント用トークンで認証した場合は省略可。トークンの名前と違う値を渡すとトークン側の名前に置き換えて warning を返し、その要求は承認省略せず承認キューへ入れます）"),
 			"requested_by":      str("非推奨: agent_name の旧名"),
 			"client_request_id": map[string]any{"type": "string", "maxLength": maxClientRequestIDLen, "description": "冪等キー。同じ agent_name と値での再送は新規実行せず既存の request_id を返します（24時間）"},
 			"force_queue":       boolean("承認省略が許可されていても承認キューに入れる"),
@@ -1049,7 +1088,7 @@ func mcpTools() []map[string]any {
 				"properties": map[string]any{
 					"host":       str("接続先名で絞り込み"),
 					"state":      map[string]any{"type": "string", "enum": requestStates},
-					"agent_name": str("呼び出し元のエージェント名（エージェント用トークンで認証した場合は省略可）"),
+					"agent_name": str("呼び出し元のエージェント名（エージェント用トークンで認証した場合は省略可。トークンの名前と違う値はトークン側の名前に置き換えて warning を返します）"),
 					"limit":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxHistoryLimit, "description": "件数（既定 20）"},
 					"all_agents": boolean("すべてのエージェントの履歴を返す（Bearer 認証時のみ）"),
 				},
