@@ -8,11 +8,11 @@ ssh-gate はウィンドウを出さずに動かせます（`--headless`）。�
 
 | 成果物 | 中身 | GUI | `--headless` | 必要なもの |
 |---|---|---|---|---|
-| `ssh-gate-mac-universal-v1.04.zip` / `ssh-gate-win-*-v1.04.zip` | GUI 版（Wails） | あり | 使える | macOS / Windows のデスクトップ |
-| `ssh-gate-linux-x64-headless-v1.04.tar.gz` | headless 専用（Linux amd64） | なし | 常に headless | なし（静的リンク。GTK / WebKit 不要） |
-| `ssh-gate-linux-arm64-headless-v1.04.tar.gz` | headless 専用（Linux arm64） | なし | 常に headless | なし |
-| `ssh-gate-mac-arm64-headless-v1.04.zip` / `ssh-gate-mac-x64-headless-v1.04.zip` | headless 専用（macOS Apple シリコン / Intel） | なし | 常に headless | なし（署名なし） |
-| `ssh-gate-win-x64-headless-v1.04.zip` / `ssh-gate-win-arm64-headless-v1.04.zip` | headless 専用（Windows。コンソールアプリ） | なし | 常に headless | なし |
+| `ssh-gate-mac-universal-v1.05.zip` / `ssh-gate-win-*-v1.05.zip` | GUI 版（Wails） | あり | 使える | macOS / Windows のデスクトップ |
+| `ssh-gate-linux-x64-headless-v1.05.tar.gz` | headless 専用（Linux amd64） | なし | 常に headless | なし（静的リンク。GTK / WebKit 不要） |
+| `ssh-gate-linux-arm64-headless-v1.05.tar.gz` | headless 専用（Linux arm64） | なし | 常に headless | なし |
+| `ssh-gate-mac-arm64-headless-v1.05.zip` / `ssh-gate-mac-x64-headless-v1.05.zip` | headless 専用（macOS Apple シリコン / Intel） | なし | 常に headless | なし（署名なし） |
+| `ssh-gate-win-x64-headless-v1.05.zip` / `ssh-gate-win-arm64-headless-v1.05.zip` | headless 専用（Windows。コンソールアプリ） | なし | 常に headless | なし |
 
 - Linux の GUI 版は GTK と WebKit を動的リンクするので、サーバーでは headless 専用ビルドを使ってください。
 - headless 専用の tar.gz には `ssh-gate`、systemd の unit（`ssh-gate.service`）、設定ファイルの例（`headless.example.yaml`）、この文書が入っています。zip（macOS / Windows）には unit を除いた同じものが入っています。
@@ -239,8 +239,8 @@ Dockerfile: [deploy/docker/Dockerfile](../deploy/docker/Dockerfile)（distroless
 
 ```sh
 mkdir -p dist/linux-amd64 dist/linux-arm64
-tar -xzf ssh-gate-linux-x64-headless-v1.04.tar.gz   -C dist/linux-amd64 ssh-gate
-tar -xzf ssh-gate-linux-arm64-headless-v1.04.tar.gz -C dist/linux-arm64 ssh-gate
+tar -xzf ssh-gate-linux-x64-headless-v1.05.tar.gz   -C dist/linux-amd64 ssh-gate
+tar -xzf ssh-gate-linux-arm64-headless-v1.05.tar.gz -C dist/linux-arm64 ssh-gate
 docker buildx build --platform linux/amd64,linux/arm64 -f deploy/docker/Dockerfile -t ssh-gate:headless --load .
 
 docker volume create ssh-gate-data
@@ -299,3 +299,53 @@ MCP の結果の読み方（`outcome` / `exit_code` / `isError`）は GUI 版と
 | MCP の結果に `warning`（agent_name does not match the agent token）が出る | エージェント用トークンの名前と `agent_name` が違う。要求はトークン側の名前で承認キューに入っている。`agent_name` を省略するかトークン名に揃えると承認省略も効く（GUI 版も同じ） |
 | MCP の `get_request_status` が `not_found` を返す | ID の末尾が欠けていないか（一意に決まる前方一致なら引けます。`REQ-<13桁の時刻>-` までは必要）。要求を作ったときと同じエージェント用トークンで呼んでいるか（別のトークンで作った要求は `not_found` になります）。`client_request_id` を付けていれば `get_command_history` の `client_request_id` で引けます。GUI 版でも同じです |
 | `execute_command` が `idempotency_conflict` を返す | 24 時間以内に同じ `client_request_id` を別の接続先かコマンドで使っています。新しいコマンドには新しい値を付けてください（`existing_request_id` が先の要求です）。同じ接続先・同じコマンドの再送なら既存の要求が `deduplicated: true` で返ります |
+
+## 12. v1.04（旧名 ssh-gete）から上げるとき
+
+v1.05 で内部の名前を `ssh-gete` から `ssh-gate` にそろえました（実行ファイル・データベース `ssh-gate.sqlite`・環境変数 `SSH_GATE_*`・systemd の unit・Docker の例）。**データは消さず、旧名のものも読みます。**
+
+- **データベース**: データディレクトリに `ssh-gate.sqlite` が無く `ssh-gete.sqlite` があれば、起動時に同じディレクトリへ `ssh-gate.sqlite` としてコピーします（`-wal` / `-shm` / `.bak-vN` も。元のファイルは残し、`MIGRATED-TO-ssh-gate.txt` を置きます）。旧版がそのディレクトリを使用中なら引き継がずに止まります。
+- **データディレクトリ**: `--data-dir` と `SSH_GATE_CONFIG_DIR` は指定どおりに使います（そこに DB が無く、名前を `ssh-gete` にした隣のディレクトリに DB があればログに案内を出します）。設定ファイルの `dataDir` が `…/ssh-gate` で DB が無く、`…/ssh-gete` に DB があれば、そちらをそのまま使います（移動しません）。指定が無いとき（ユーザーごとの既定の場所）は GUI 版と同じく旧ディレクトリの中身をコピーします。
+- **環境変数**: `SSH_GATE_X` が無ければ `SSH_GETE_X` を読みます（警告を 1 行出します）。`mcp.tokenEnv: SSH_GETE_TOKEN` のままでも `SSH_GATE_TOKEN` があれば動きます。
+- **`--config`**: 指定したファイルが無く、`ssh-gete` に読み替えた場所にあれば、その場所を案内して止まります（読み替えては使いません）。
+
+### systemd
+
+いちばん手軽なのは **unit・ユーザー・ディレクトリを旧名のまま使う** 方法です。新しいバイナリを旧名のパスに置くだけで動きます（`/var/lib/ssh-gete/ssh-gete.sqlite` は初回起動で同じディレクトリに `ssh-gate.sqlite` としてコピーされます）。
+
+```sh
+sudo install -m 0755 ssh-gate /usr/local/bin/ssh-gete
+sudo systemctl restart ssh-gete
+journalctl -u ssh-gete -n 50   # SSH_GETE_* の警告が出たら EnvironmentFile を SSH_GATE_* に直す
+```
+
+新しい名前（`ssh-gate` ユーザー・`/var/lib/ssh-gate`・`/etc/ssh-gate`・`ssh-gate.service`）に移すときは、止めてからコピーします（旧ディレクトリは残ります）。
+
+```sh
+sudo systemctl disable --now ssh-gete
+sudo useradd --system --home-dir /var/lib/ssh-gate --shell /usr/sbin/nologin ssh-gate
+sudo cp -a /var/lib/ssh-gete /var/lib/ssh-gate && sudo chown -R ssh-gate:ssh-gate /var/lib/ssh-gate && sudo chmod 0700 /var/lib/ssh-gate
+sudo cp -a /etc/ssh-gete /etc/ssh-gate && sudo chgrp -R ssh-gate /etc/ssh-gate
+sudoedit /etc/ssh-gate/config.yaml   # dataDir・keyPath などの /etc/ssh-gete・/var/lib/ssh-gete を書き換える
+sudoedit /etc/ssh-gate/env           # 使っていれば SSH_GETE_TOKEN を SSH_GATE_TOKEN に
+sudo install -m 0755 ssh-gate /usr/local/bin/ssh-gate
+sudo -u ssh-gate ssh-gate --headless --config /etc/ssh-gate/config.yaml --data-dir /var/lib/ssh-gate --check-config
+sudo install -m 0644 ssh-gate.service /etc/systemd/system/ssh-gate.service
+sudo systemctl daemon-reload && sudo systemctl enable --now ssh-gate
+```
+
+新しい unit は `ProtectSystem=strict` で `/var/lib/ssh-gate` にしか書けないため、新しい unit のまま `/var/lib/ssh-gete` を使うことはできません（上のどちらかにしてください）。
+
+### Docker
+
+データは名前付きボリュームの `/data` にあり、`/data/ssh-gete.sqlite` は起動時に `/data/ssh-gate.sqlite` としてコピーされます。**例の compose のボリューム名は `ssh-gete-data` から `ssh-gate-data` に変わったので、そのまま差し替えると空の新しいボリュームになります。** 前のボリュームを使い続けてください。
+
+```yaml
+volumes:
+  ssh-gate-data:
+    external: true
+    name: docker_ssh-gete-data   # 前のボリュームの名前。docker volume ls で確かめる（compose が作ったものは <プロジェクト名>_ssh-gete-data）
+```
+
+`SSH_GETE_TOKEN` などの環境変数も読みますが、`SSH_GATE_*` に書き換えてください。
+

@@ -2,6 +2,20 @@
 
 版は `Ver.年月日-その日の通し番号` です。2026-10-31 より前の版は、`main` へ取り込んだコミットの日付から割り当てました。
 
+## Ver.20261227-02（v1.05）
+
+名前の打ち間違いを直しました。v1.04 までは内部の名前が `ssh-gete` でしたが、製品名どおり `ssh-gate` にそろえます。**上げるだけでデータ・設定・保存したパスワードはそのまま使えます**（README の「旧名 ssh-gete からの移行」、docs/headless.md の 12 章）。
+
+- 名前の変更: アプリ・実行ファイル（`ssh-gate.app` / `ssh-gate.exe` / `ssh-gate`。リリースの zip / tar.gz の中身も）、Bundle ID（`com.wails.ssh-gate`。macOS からは別のアプリに見えるので、通知の許可などをもう一度求められます）、データディレクトリ（`<ユーザー設定>/ssh-gate`、`~/.ssh-gate`）、データベース（`ssh-gate.sqlite`）、ロックファイル、環境変数（`SSH_GATE_*`）、キーチェーンのサービス名、MCP のサーバー名（`serverInfo.name`）と設定画面の `claude mcp add` の行、Web 管理画面の Cookie（`__Host-ssh-gate-admin` / `ssh-gate-admin-<ポート>`）と独自ヘッダー（`X-SSH-Gate-*`）、systemd の unit（`ssh-gate.service`）、Docker の例（イメージ `ssh-gate:headless`・ボリューム `ssh-gate-data`）、Go のモジュール名
+- 旧名からの引き継ぎ:
+  - データベース: 新しい場所に `ssh-gate.sqlite` が無く旧名の `ssh-gete.sqlite` があれば、起動時にコピーする（移動・上書きはしない。`-wal` / `-shm` / `.bak-vN` と、旧ディレクトリなら known_hosts・管理トークン・secrets.json・adb の保存物なども）。旧ディレクトリに `MIGRATED-TO-ssh-gate.txt` を置き、2 回目はコピーしない。旧版が動いている間は引き継がずに止まる
+  - 環境変数: `SSH_GATE_X` が無ければ `SSH_GETE_X` を読む（起動時に警告を 1 行）
+  - キーチェーン: 新しいサービス名に無ければ旧名 `ssh-gete` から読み、新しい名前へコピーする（旧名の項目は残す。削除は両方から）
+  - headless: 設定ファイルの `dataDir` が `…/ssh-gate` で DB が無く `…/ssh-gete` にあればそちらを使う。`--data-dir` と環境変数は指定どおり（旧名に DB があれば案内を出す）。`--config` のファイルが無く旧名の場所にあれば案内を出す
+- Web 管理画面は Cookie の名前が変わるため、上げた後に一度ログインし直しになります（旧名の Cookie は無視します）
+- MCP の URL は変わらないので、`claude mcp add ssh-gete …` で登録したままでも使えます。登録し直しは任意です（し直すとツール名が `mcp__ssh-gate__…` になります）
+- Docker: 例の compose のボリューム名が変わったので、前のボリューム（`…ssh-gete-data`）を `external` で指定してください（そのままでは空の新しいボリュームになります）
+
 ## Ver.20261227-01（v1.04）
 
 GUI 版・headless 版（Web 管理画面）の両方に入ります（コアと画面を共有しています）。

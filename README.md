@@ -48,6 +48,28 @@ SSH に加えて、**シリアルポート**の対話コンソールも内蔵し
 
 紹介ページ（ランディングページ）は `web/`（`web/index.html`）にあります。
 
+### 旧名 ssh-gete からの移行
+
+v1.04 までは内部の名前が `ssh-gete`（gate の打ち間違い）でした。v1.05 で実行ファイル・データ・環境変数などの名前を `ssh-gate` にそろえました。**上げるだけで、これまでのデータ・設定・保存したパスワードはそのまま使えます。** 旧名のものは消しません。
+
+| 何が | v1.04 まで | v1.05 から | 引き継ぎ |
+|---|---|---|---|
+| アプリ・実行ファイル | `ssh-gete.app` / `ssh-gete.exe` / `ssh-gete` | `ssh-gate.app` / `ssh-gate.exe` / `ssh-gate` | 旧アプリは動作を確かめてから消してください |
+| データ（GUI） | `<ユーザー設定>/ssh-gete/ssh-gete.sqlite` | `<ユーザー設定>/ssh-gate/ssh-gate.sqlite` | 初回起動で旧ディレクトリの中身をコピー（移動しない）。旧ディレクトリに `MIGRATED-TO-ssh-gate.txt` を置く |
+| 環境変数 | `SSH_GETE_*` | `SSH_GATE_*` | 新しい名前が無ければ旧名を読む（起動時に警告を 1 行）。書き換えを推奨 |
+| キーチェーンのサービス名 | `ssh-gete` | `ssh-gate` | 新しい名前に無ければ旧名から読み、新しい名前へコピー（旧名の項目は残す） |
+| MCP のサーバー名 | `ssh-gete` | `ssh-gate` | URL は同じなので `claude mcp add ssh-gete …` の登録のまま使える |
+| Bundle ID（macOS） | `com.wails.ssh-gete` | `com.wails.ssh-gate` | macOS からは別のアプリに見える（下記） |
+
+- `<ユーザー設定>` は macOS が `~/Library/Application Support`、Linux が `~/.config`、Windows が `%AppData%` です（無いときは `~/.ssh-gete` → `~/.ssh-gate`）。
+- **コピーの前に旧版（ssh-gete）を終了してください。** 旧版が動いている間は v1.05 がデータを引き継がずに「旧名の ssh-gete が同じデータを使用中」と表示して止まります。終了してから起動し直せばコピーされます。
+- 新しい場所にすでに `ssh-gate.sqlite` があるときは、何もコピーしません（上書きしません）。
+- macOS では別のアプリとして扱われるため、通知の許可・初回の「開く」の確認をもう一度求められます。
+- Web 管理画面（headless）は Cookie の名前が変わるため、上げた後に一度ログインし直しになります（再起動でもともとログアウトされます）。
+- MCP の登録し直しは任意です。し直すときは `claude mcp remove ssh-gete` のあと、設定画面の「Claude Code に登録するコマンド」（`claude mcp add --transport http ssh-gate …`）を貼ってください。ツール名が `mcp__ssh-gate__…` に変わるので、許可リストに `mcp__ssh-gete__…` を書いていれば合わせて直します。
+- 旧版に戻すと、旧版は旧ディレクトリ（コピーした時点）のデータを使います。v1.05 で変えた内容は入りません。
+- headless（systemd・Docker）の上げ方は [docs/headless.md の「12. v1.04（旧名 ssh-gete）から上げるとき」](docs/headless.md#12-v104旧名-ssh-geteから上げるとき) を見てください。
+
 ---
 
 ## ソースからビルド
