@@ -396,12 +396,23 @@ func finishWrapper(name string, words []string) ([]string, bool) {
 // interpreters run code given as an argument, a file or stdin.
 var interpreters = map[string]bool{
 	"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "csh": true, "tcsh": true, "fish": true,
+	"mksh": true, "ash": true, "hush": true, "toysh": true,
 	"python": true, "python2": true, "python3": true, "perl": true, "ruby": true, "node": true, "php": true,
 	"lua": true, "awk": true, "gawk": true, "mawk": true, "nawk": true, "tclsh": true, "expect": true,
 	"eval": true, "exec": true, "source": true, ".": true, "busybox": true, "su": true, "script": true,
 }
 
 func analyzeSegment(words []string) commandAnalysis {
+	return analyzeSegmentWith(words, nil)
+}
+
+// segmentRule classifies the command a segment runs once leading
+// assignments and wrappers are peeled (base is path.Base of the command
+// name). ok=false leaves the command to the generic rules. type=adb uses it
+// for the Android rules (phase8-adb.md §6.2), so a wrapper cannot hide them.
+type segmentRule func(base string, args []string) (commandAnalysis, bool)
+
+func analyzeSegmentWith(words []string, rule segmentRule) commandAnalysis {
 	result := commandAnalysis{risk: "Low"}
 	raise := func(risk string, reason string) {
 		if riskRank[risk] > riskRank[result.risk] {
@@ -446,6 +457,12 @@ func analyzeSegment(words []string) commandAnalysis {
 	}
 	base := path.Base(name)
 	args := words[1:]
+	if rule != nil {
+		if inner, ok := rule(base, args); ok {
+			result.merge(inner)
+			return result
+		}
+	}
 	shown := reasonName(base)
 	switch {
 	case interpreters[base]:

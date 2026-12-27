@@ -84,6 +84,12 @@ func TestUnauthorizedExplainsWhy(t *testing.T) {
 	if data["mcp_path"] != "/mcp" || !strings.Contains(data["hint"].(string), "--print-mcp-token") {
 		t.Fatalf("data: %v", data)
 	}
+	// The --issue-agent-token hint must say it re-issues (rotates) the
+	// token, not that it only checks it (final audit).
+	if hint := data["hint"].(string); !strings.Contains(hint, "作り直して新しい値を表示") ||
+		!strings.Contains(hint, "猶予の間だけ") || strings.Contains(hint, "（エージェントトークン）で確かめられます") {
+		t.Fatalf("hint wording: %s", hint)
+	}
 	if reason, _, _ := unauthorizedReason(t, app, "Basic abc"); reason != authMalformed {
 		t.Fatalf("Basic: reason %q", reason)
 	}

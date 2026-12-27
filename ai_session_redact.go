@@ -203,3 +203,40 @@ func (f *aiRedactFilter) Flush() []byte {
 
 // Redactions implements aiRedactionCounter.
 func (f *aiRedactFilter) Redactions() int { return f.count }
+
+// aiPEMBeginLoose also finds a BEGIN header cut before its closing dashes
+// (a command quoted up to a length limit).
+var aiPEMBeginLoose = regexp.MustCompile(`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY`)
+
+// redactSecretText applies the AI session rules (aiRedactFilter) to a text
+// known whole up front, such as a command quoted in a notification (u07):
+// each PEM private key block, from its BEGIN line to its END line, or to the
+// end of the text when it never ends (truncated or unterminated), becomes
+// one private_key mark; every other line goes through redactSecrets. There
+// is no hold limit: the whole text is here.
+func redactSecretText(s string) string {
+	var b strings.Builder
+	for {
+		loc := aiPEMBeginLoose.FindStringIndex(s)
+		if loc == nil {
+			break
+		}
+		b.WriteString(redactSecretLines(s[:loc[0]]))
+		stop := len(s)
+		if end := aiPEMEnd.FindStringIndex(s[loc[1]:]); end != nil {
+			stop = loc[1] + end[1]
+		}
+		b.WriteString(aiRedactionMark("private_key", s[loc[0]:stop]))
+		s = s[stop:]
+	}
+	b.WriteString(redactSecretLines(s))
+	return b.String()
+}
+
+func redactSecretLines(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		lines[i], _ = redactSecrets(line)
+	}
+	return strings.Join(lines, "\n")
+}

@@ -323,7 +323,7 @@ func (a *App) writeMCPUnauthorized(w http.ResponseWriter, r *http.Request, setti
 		"reason":   reason,
 		"port":     settings.Port,
 		"mcp_path": settings.MCPPath,
-		"hint":     "トークンは ssh-gete が動いている端末で `ssh-gete --print-mcp-token`（共有トークン）または `ssh-gete --issue-agent-token <名前>`（エージェントトークン）で確かめられます。接続 URL のポートが設定画面の「待受ポート」と同じかも確かめてください",
+		"hint":     "共有トークンは ssh-gete が動いている端末で `ssh-gete --print-mcp-token` を実行すると今の値を確かめられます（作り直しはしません）。エージェントトークンは `ssh-gete --issue-agent-token <名前>` で作り直して新しい値を表示できます（確かめるだけのコマンドではありません。前の値は作り直し後の猶予の間だけ使え、その後は使えなくなります）。接続 URL のポートが設定画面の「待受ポート」と同じかも確かめてください",
 	}
 	writeJSON(w, http.StatusUnauthorized, resp)
 }

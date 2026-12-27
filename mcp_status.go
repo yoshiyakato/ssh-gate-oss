@@ -196,6 +196,9 @@ func (a *App) lookupViews(caller mcpCaller, entries []requestLookup, includeOutp
 			continue
 		}
 		view := requestView(entry.Request, includeOutput)
+		if entry.Request.Status == stateExpired && entry.Request.SessionID == "" && a.isAISessionLine(entry.Request) {
+			view["next_action"] = expiredNextAction(entry.Request, true)
+		}
 		transferView(view, entry.Request, includeOutput)
 		views = append(views, a.withQueuePosition(view, entry.Request))
 	}

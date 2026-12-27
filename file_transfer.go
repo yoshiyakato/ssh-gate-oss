@@ -423,6 +423,14 @@ func (a *App) queueTransfer(agentName, host, reason, clientRequestID string, tim
 		if a.isAISessionLine(existing) {
 			return toolError("idempotency_conflict", "client_request_id was already used for an AI session line; use a different value", nil), nil
 		}
+		// A key reused for a different transfer (or for execute_command /
+		// adb_*) is a mistake, not a retry (u09, as execute_command):
+		// answering with the old request would let the human approve the
+		// old content.
+		if !a.sameTransferContent(existing, host, transfer) {
+			return toolError("idempotency_conflict", "client_request_id was already used for a different request (direction, path, content, overwrite or host) within 24 hours; use a new value for a new transfer",
+				map[string]any{"existing_request_id": existing.ID, "existing_connection": existing.Host, "existing_command": existing.Command}), nil
+		}
 		out := executeView(existing)
 		out["deduplicated"] = true
 		return toolResult(out, executeFailed(existing)), nil
@@ -456,6 +464,25 @@ func (a *App) queueTransfer(agentName, host, reason, clientRequestID string, tim
 		return toolError("storage", err.Error(), nil), nil
 	}
 	return toolResult(executeView(req), false), nil
+}
+
+// sameTransferContent reports whether a put_file / get_file retry asks for
+// the same transfer as the existing request with its client_request_id: same
+// direction, path, overwrite, content (sha256, put only) and connection. The
+// reason, timeout and max_bytes are not compared.
+func (a *App) sameTransferContent(existing CommandRequest, host string, t *FileTransfer) bool {
+	e := existing.Transfer
+	if e == nil || t == nil || e.Direction != t.Direction || e.Path != t.Path || e.Overwrite != t.Overwrite {
+		return false
+	}
+	if t.Direction == transferPut && e.SHA256 != t.SHA256 {
+		return false
+	}
+	if existing.Host == host || (existing.ConnectionID != "" && existing.ConnectionID == host) {
+		return true
+	}
+	conn, _, ok := a.resolveConnection(host)
+	return ok && conn.ID == existing.ConnectionID
 }
 
 func (a *App) pendingPutCount() int {

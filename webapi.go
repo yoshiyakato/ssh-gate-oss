@@ -70,7 +70,6 @@ var webCallable = map[string]callSpec{
 	"ListAgentTokens":           {},
 	"ListTerminalSessions":      {},
 	"ListSerialPorts":           {},
-	"ListADBDevices":            {},
 	"GetApprovalTarget":         {},
 	"GetHostKeyInfo":            {},
 	"PlaintextBackups":          {},
@@ -101,6 +100,9 @@ var webCallable = map[string]callSpec{
 	"TestConnectionConfig":             {Audit: true, Detail: webConnNameHost},
 	"UseCredentialForSession":          {Audit: true, Target: webArgStr(0)},
 	"ResetHostKey":                     {Audit: true, Target: webArgStr(0)},
+	// ListADBDevices starts the adb program at the given path on the
+	// headless machine, so it is audited (final audit).
+	"ListADBDevices": {Audit: true, Detail: webArgStrDetail(0, "adbPath")},
 
 	// MCP and agents. Tokens returned by these never reach the audit.
 	"SaveMCPSettings":                {Audit: true, diff: webMCPDiff},

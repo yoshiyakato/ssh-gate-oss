@@ -114,7 +114,7 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 
 `get_request_status` の `request_id` は、末尾が欠けていても一意に決まる前方一致（`REQ-<13桁の時刻>-` を含む）なら引けます（`resolved_from` に元の値。複数当たると `ambiguous_request_id`）。見つからないときは `not_found` に理由の候補（`hint`）が付きます。エージェント用トークンでは、別のトークンで作った要求は見えません。
 
-`execute_command` の `client_request_id` は 24 時間有効な冪等キーです。同じ接続先・同じコマンドの再送は既存の要求を `deduplicated: true` で返し、接続先かコマンドが違うと `idempotency_conflict` になります。GUI 版・headless 版とも同じです。
+`execute_command` の `client_request_id` は 24 時間有効な冪等キーです。同じ接続先・同じコマンドの再送は既存の要求を `deduplicated: true` で返し、接続先かコマンドが違うと `idempotency_conflict` になります。`put_file` / `get_file` も同じで、向き・パス・中身（SHA-256）・上書きの有無・接続先のどれかが違えば `idempotency_conflict` です。GUI 版・headless 版とも同じです。
 
 `execute_command` には任意で `title`（件名・1行・120 文字まで）と `purpose`（用途・1000 文字まで）を付けられます。承認する人は REQ- の ID ではなく件名で要求を見分けられ、通知にも件名が出ます。
 
@@ -157,7 +157,9 @@ cd や環境変数を保ったまま複数行を送る AI セッション（`ope
 
 adb の接続先と v1.04 の機能の関係：
 
-- 接続先の自動通過（承認画面の 8時間・24時間・7日間）は adb の接続先にも使えますが、High の操作（`adb_install` / `adb_uninstall` / `pm uninstall` など）と、端末へファイルを送る `adb_push` は対象外で、毎回承認が要ります。
+- 接続先の自動通過（承認画面の 8時間・24時間・7日間）は adb の接続先にも使えますが、High の操作（`adb_install` / `adb_uninstall` / `pm uninstall` など）と、端末へファイルを送る `adb_push` は対象外で、毎回承認が要ります。シリアルも無線 adb のアドレスも決めていない接続先（つないだ 1 台に自動で送る設定）には自動通過を設定できません。
+- `adb_install` / `adb_uninstall` とゲート PC 上のパスを指定した `adb_push` は、人がエージェントの承認省略のリスク上限を High にしていても、必ず承認待ちになります。
+- adb shell のリスクは、`env` / `nice` / `timeout` / `nohup` / `xargs` / `command` などの包み語、`toybox` / `busybox`、`run-as <パッケージ>` を外した中の命令で判定します（`nice pm uninstall …` も `pm uninstall …` と同じ High）。`cmd activity …` は `am …`、`cmd package …` は `pm …` と同じ扱いです。状態を変える `dumpsys`（`dumpsys deviceidle whitelist +…`・`dumpsys battery unplug` など）は Medium です。
 - `put_file` / `get_file`・作業フォルダ／PATH／環境変数（`workDir` / `pathPrepend` / `env`）・AI セッションは SSH の接続先だけです。
 - 中身を送った `adb_install`（`apk_base64`）/ `adb_push`（`content_base64`）は、送られた中身を 24 時間だけ保持するので、承認待ちの期限も最長 24 時間で、`resubmit_request` では出し直せません（もう一度ツールを呼んでください）。
 - `outcome=completed` の `exit_code` は adb の終了コードです。Android 6 以前の端末では `adb shell` が端末側の終了コードを返さず 0 になることがあるので、出力で確かめてください。
@@ -171,6 +173,7 @@ adb の接続先と v1.04 の機能の関係：
 - 要求には `agent_name` 必須。承認省略は人間が明示付与したエージェントのみ。
 - 接続先の自動通過は人間が承認画面で期間（8時間・24時間・7日間）を選んだときだけ。範囲はその接続先（ユーザー@ホスト:ポート）と承認したリスク以下に限り、High と設定の承認必須ルール（sudo・本番・書き込み）に当たるコマンドは対象外。
 - エージェント用トークンで認証したときは、`agent_name` がトークンの名前と違ってもトークン側の名前に置き換えて続けます（結果に `warning`。その要求は承認省略せず承認キューへ）。
+- 承認待ちの通知（OS 通知・ブラウザ通知・Webhook）に載せるコマンドは、AI セッションと同じ規則で伏せ字にします（PEM の秘密鍵はブロックごと）。件名（`title`）と用途（`purpose`）はそのまま載るので、秘密を書かないでください。
 - 出力上限・接続/コマンドのタイムアウト・SIGKILL。
 - 既定はローカル待受。任意で Bearer 認証・ボディ上限・CORS 制限。
 - 鍵パスフレーズは DB 非保存（メモリのみ）。トークンはマスク表示。

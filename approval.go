@@ -741,6 +741,12 @@ func (a *App) needsHumanApproval(conn Connection, risk string, command string, c
 	if forceQueue || !caller.mayBypassAs(agentName) {
 		return true
 	}
+	// adb install / uninstall, a push from a gate-PC path and a malformed
+	// directive always wait for a human, even under a grant the human raised
+	// to High (phase8-adb.md §6.1), like put_file / get_file.
+	if adbAlwaysHumanDirective(conn, command) {
+		return true
+	}
 	if !a.agentBypassCovers(caller.Agent, caller.TokenHash, conn, risk) {
 		return true
 	}

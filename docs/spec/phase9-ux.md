@@ -65,7 +65,7 @@
 
 - 承認画面（GUI・Web 共通）の「承認して実行」の横で「この接続先の <risk> 以下の命令を 8時間・24時間・7日間 自動で通す」を選べる。選ぶと確認ダイアログのあと `ApproveCommandWithAutoApproval(id, command, hours)` で承認・実行し、自動通過を作る。
 - 範囲：同じ接続先 ID かつ承認時の `ユーザー@ホスト:ポート`（接続先を編集して実行先が変わると効かない）、承認したコマンドの risk 以下。**High は作れず、通しもしない（常に毎回承認）。** どのエージェントの要求にも効く。
-- 効かない場合：`force_queue`、設定の承認必須ルール（sudo・本番タグ・書き込み系）に当たるコマンド。作る時点で必ず効かないもの（書き込み系ルールが有効な Medium、本番ルールが有効な本番タグの接続先）は `auto_rule` で断る。High は `auto_high`、AI セッションの行は `auto_unsupported`、期間が 8/24/168 以外は `invalid`。いずれも要求は承認待ちのまま。
+- 効かない場合：`force_queue`、設定の承認必須ルール（sudo・本番タグ・書き込み系）に当たるコマンド。作る時点で必ず効かないもの（書き込み系ルールが有効な Medium、本番ルールが有効な本番タグの接続先）は `auto_rule` で断る。High は `auto_high`、AI セッションの行・ファイル転送・adb の install / push の要求と、シリアルも無線 adb のアドレスも決めていない adb の接続先（指紋 `adb:auto`）は `auto_unsupported`、期間が 8/24/168 以外は `invalid`。いずれも要求は承認待ちのまま。
 - 監査：自動で通した要求も `command_requests` に `decided_by = auto:<AUTO-…>` で残る（`execute_command` の答えは `auto_executed=true`・`auto_approval_id`）。自動通過そのものは `conn_auto_approvals` 表に残し、期限切れ・取り消し（`revoked_at`）後も消さない。Web からの設定・取り消しは管理監査（admin_audit）にも残る。
 - 一覧と取り消し：コマンド画面の「自動通過中」に有効なものを出し（接続先・範囲・期限・通した数・元の要求）、1件ずつ、またはすべてを即時に取り消せる（`RevokeConnAutoApproval` / `RevokeAllConnAutoApprovals`）。取り消し後の次の要求から承認待ちに戻る。
 - 再起動後も有効なものは読み込み直す。表の追加だけなので DB の user_version は上げない。
@@ -93,7 +93,7 @@
 
 - **期限を選ぶ**: `execute_command`（と旧名 `request_command_execution`）に `approval_ttl`。`1h` / `8h` / `24h` / `7d` のような長さ（Go の時間表記か日数 `Nd`、最短 5m・最長 30d）。省略時は従来どおり 24h。承認省略で即時実行された要求には効かない。
 - **上限は人が決める**: `MCPSettings.MaxApprovalHours`（1〜720、既定 168 = 7 日）。GUI / Web の「MCP待受設定」と headless の `mcp.maxApprovalHours`。上限を超える `approval_ttl` は上限に切り詰め、`notice` で知らせる（誤りにはしない）。省略時の 24h が上限を超えるときも上限に切り詰める（notice なし）。
-- **expired を明示**: `get_request_status` は期限を過ぎた要求を、30 秒ごとの掃除を待たずにその場で `state=expired` にして返す。`expired: true` と、`resubmit_request` を案内する `next_action` を付ける。待機中（`wait_seconds`）に期限が来たら、その時点で待機を終えて返す。承認待ちの要求には `expires_at` と `expires_in_seconds` を付ける。
+- **expired を明示**: `get_request_status` は期限を過ぎた要求を、30 秒ごとの掃除を待たずにその場で `state=expired` にして返す。`expired: true` と、`resubmit_request` を案内する `next_action` を付ける。出し直せない種類（ファイル転送、中身を送った `adb_install` / `adb_push`、AI セッションの行）の `next_action` は、`resubmit_request` ではなく元のツール（put_file / get_file、中身を付けて adb_install / adb_push、send_line）で送り直すよう案内する。待機中（`wait_seconds`）に期限が来たら、その時点で待機を終えて返す。承認待ちの要求には `expires_at` と `expires_in_seconds` を付ける。
 - **出し直し**: MCP 道具 `resubmit_request(request_id, approval_ttl?, reason?, agent_name?)`。元の要求の接続先（ID で引く）・コマンド・理由・timeout_seconds で新しい要求を作り、必ず人の承認キューに入れる（承認省略は使わない）。`approval_ttl` を省略すると元の要求と同じ長さ（上限で切り詰め）。返り値は新しい `request_id` と `resubmitted_from`（元の ID）、`original_state`。
   - 出し直せる状態: expired / withdrawn / interrupted / failed / auto_failed。rejected（人が拒否した）と未完了の要求は `not_resubmittable`。
   - 同じ元 ID の出し直しが承認待ちで残っていれば、それを `deduplicated: true` で返す（二重に積まない）。出し直しが承認待ちでなくなった後（失敗など）に同じ元 ID で再度出し直すと、もう 1 件作る（どの写しも人の承認が要る）。
@@ -141,7 +141,7 @@
    - GUI 版: `MCPSettings.notifyDesktop`（既定 true）なら Wails の通知 API で OS 通知（macOS 通知センター・Windows トースト・Linux D-Bus）。初回に初期化と許可の確認をする。
    - headless 版: OS 通知は出さず、イベントの `browserNotify=true` で frontend がブラウザの Notification を出す（許可は設定画面のボタンから求める）。同じ要求は 1 ページ 1 回、`tag` でブラウザ全体でも 1 回。
    - Webhook: `MCPSettings.notifyWebhookURL`（空なら送らない）へ Teams 互換の MessageCard を POST する。10 秒で打ち切り、リダイレクトは追わない、同時 4 本まで（超えた分は記録して捨てる）。URL は http(s) で、ユーザー情報を含めない、2048 文字まで（保存時に検査、`invalid_webhook`）。ログには URL のホストだけを書く。
-   - 通知に入れるコマンドは AI セッションと同じ規則で秘密情報を伏せ字にし、1 行・200 文字まで。Webhook ではエージェント由来の文字列の Markdown 記号をエスケープする。
+   - 通知に入れるコマンドは AI セッションと同じ規則で秘密情報を伏せ字にし、1 行・200 文字まで。PEM の秘密鍵は BEGIN 行から END 行まで（END が無ければ最後まで、BEGIN の見出しが途中で切れていても）1 つの `[REDACTED:private_key:…]` にまとめる（`redactSecretText`。`aiPEMBegin` / `aiPEMEnd` と同じ形・同じ印。伏せ字は 200 文字に切る前に全体へかける）。OS 通知・ブラウザ通知・Webhook の題名・要約・コマンド欄のどれにも鍵の本文は載らない。Webhook ではエージェント由来の文字列の Markdown 記号をエスケープする。
    - 承認省略で即時実行された要求は通知しない（承認待ちではない）。
    - 制限（承知の上で残す）: Webhook は旧 Office 365 コネクタ向けの MessageCard だけを送る。Teams Workflows の Webhook（Adaptive Card を `attachments` で包む形）には未対応。宛先 URL は管理者だけが設定でき、社内 LAN・localhost も宛先にできる（エージェントからは変えられないので SSRF にはならない）。
    - GUI の OS 通知は初期化を 1 回だけ行い、失敗・利用不可・不許可の理由をログに書く。不許可だった場合は次の承認待ちのたびに許可を確かめ直す（OS の設定で後から許可すれば再起動なしで出る）。
@@ -167,6 +167,7 @@ request_id を見失う・client_request_id の重複が分からない（not_fo
 - `not_found` には `hint` を付ける（末尾欠け・別のトークンで作った要求・`get_command_history` の `client_request_id`）。他エージェントの要求と未知の ID は同じ形のまま。
 - `get_command_history`: `client_request_id` で絞り込める（24 時間の期限なし、呼び出し元エージェントの範囲は従来どおり）。
 - `execute_command`: 同じ `agent_name` と `client_request_id`（24 時間）で、接続先（名前、または同じ接続に解決される参照）とコマンドが同じなら既存を `deduplicated: true` で返す。違えば `idempotency_conflict`（`existing_request_id` / `existing_connection` / `existing_command`）を返し、新しい要求は作らない。理由と `timeout_seconds` は比べない。
+- `put_file` / `get_file` も同じ: 向き・パス・中身（put の sha256）・上書きの有無・接続先が同じなら `deduplicated`、違えば（execute_command や adb_* で使ったキーも含め）`idempotency_conflict`。理由・`timeout_seconds`・`max_bytes` は比べない（以前は中身が違っても古い要求を deduplicated で返し、人が古い中身を承認するおそれがあった）。
 
 ## u10
 
@@ -204,7 +205,7 @@ u01〜u10 を 1 本にまとめたときに決めたこと。どれも共有の�
 feat/adb（phase8-adb.md）を v1.04 に取り込んだときに決めたこと。
 
 - **データベース**: u03〜u10 は表・列を足すだけで版を上げていなかった。adb が v6 に上げるので、v1.04 の移行は **v5 → v6 の 1 段**（`addColumnIfMissing` で adb の 3 列と u03〜u10 の表・列をまとめて足す。移行前に `*.bak-v5` を作る）。v6 の DB は v1.03 では開けない（従来どおり「新しいバージョン（v6）」で止まる）。
-- **自動通過（u03）× adb**: 判定は adb の規則（`classifyRiskFor`）。High は従来どおり通さない。`adb_install` / `adb_push`（端末へ書き込む指令）は u04 のファイル転送と同じく自動通過の対象外で、その要求から自動通過も設定できない（`auto_unsupported`）。`RequireApprovalSudo` は adb の判定（`commandUsesSudoFor`）で見る。`risk_reasons` も adb の規則から出す（指令ごとの理由、Android の命令は「Android の pm は High（adb の規則）」の形）。
+- **自動通過（u03）× adb**: 判定は adb の規則（`classifyRiskFor`）。High は従来どおり通さない。`adb_install` / `adb_push`（端末へ書き込む指令）は u04 のファイル転送と同じく自動通過の対象外で、その要求から自動通過も設定できない（`auto_unsupported`）。シリアルも無線 adb のアドレスも無い接続先（`adb:auto`）にも自動通過は作れない（`auto_unsupported`）。照合でも当てない。`RequireApprovalSudo` は adb の判定（`commandUsesSudoFor`）で見る。`risk_reasons` も adb の規則から出す（指令ごとの理由、Android の命令は「Android の pm は High（adb の規則）」の形）。
 - **ファイル転送（u04）× adb**: `put_file` / `get_file` は SFTP なので SSH だけ。adb の接続先では `adb_not_supported`（`adb_push` / `adb_pull` を案内）。
 - **期限（u05）× adb**: `adb_*` も `approval_ttl` を受け付ける。中身を送った `adb_install`（`apk_base64`）/ `adb_push`（`content_base64`）は中身を 24 時間（`adbFileTTL`）しか持たないので、承認待ちの期限を 24 時間に切り詰めて `notice` で知らせ、`resubmit_request` は `not_resubmittable`（put_file と同じ）。パス指定の指令と adb shell は出し直せる。出し直しの risk は接続先の種類に合わせて判定し直す（以前は SSH の規則で判定していた）。
 - **非ゼロ終了（u06）× adb**: adb の終了コードが非ゼロなら `exit_nonzero` → `outcome=completed`。adb の不在・端末の未接続などは `gate_failed`。Android 6 以前の端末は `adb shell` が端末側の終了コードを返さない（shell_v2 が無い）ので 0 になり得る。ツールの説明と README に書いた。

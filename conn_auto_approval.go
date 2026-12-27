@@ -79,6 +79,11 @@ func (a *App) autoApprovalRefusal(conn Connection, risk string) (ActionResult, b
 	if conn.connectionType() == "Serial" {
 		return ActionResult{OK: false, Code: "serial_not_supported", Pending: true, Message: "シリアルの接続先には自動通過を設定できません"}, true
 	}
+	if adbUnboundTarget(conn) {
+		// adb:auto follows whichever single device is plugged in: a grant
+		// would carry over to another device (final audit).
+		return ActionResult{OK: false, Code: "auto_unsupported", Pending: true, Message: "シリアルも無線 adb のアドレスも決めていない adb の接続先には自動通過を設定できません（つないだ端末が替わっても効いてしまうため）。接続先の編集で端末のシリアルを設定してください"}, true
+	}
 	if _, ok := riskRank[risk]; !ok || risk == "High" {
 		return ActionResult{OK: false, Code: "auto_high", Pending: true, Message: "High のコマンドは自動通過にできません（毎回の承認が必要です）。通常の承認を使ってください"}, true
 	}
@@ -90,6 +95,12 @@ func (a *App) autoApprovalRefusal(conn Connection, risk string) (ActionResult, b
 		return ActionResult{OK: false, Code: "auto_rule", Pending: true, Message: "設定の「本番タグは承認必須」が有効なため、この接続先では自動通過が効きません"}, true
 	}
 	return ActionResult{}, false
+}
+
+// adbUnboundTarget reports an adb connection with neither a serial nor a
+// wireless address (fingerprint adb:auto).
+func adbUnboundTarget(conn Connection) bool {
+	return conn.isADB() && adbBoundSerial(conn) == ""
 }
 
 // connIsProduction reports the production tags RequireApprovalProd looks at.
@@ -111,6 +122,9 @@ func (a *App) grantConnAutoApproval(req CommandRequest, conn Connection, risk st
 	fp := targetFingerprint(conn)
 	if fp == "" {
 		return ConnAutoApproval{}, errors.New("接続先の実行先が空です")
+	}
+	if adbUnboundTarget(conn) {
+		return ConnAutoApproval{}, errors.New("シリアルの無い adb の接続先には自動通過を設定できません")
 	}
 	now := a.clock()
 	grant := ConnAutoApproval{
@@ -144,7 +158,7 @@ func (a *App) grantConnAutoApproval(req CommandRequest, conn Connection, risk st
 // without approval, if any. The same rules as the agent bypass apply on top
 // (force_queue and the RequireApproval* switches).
 func (a *App) connAutoApprovalFor(conn Connection, risk string, command string, forceQueue bool) (ConnAutoApproval, bool) {
-	if forceQueue || risk == "High" || conn.connectionType() == "Serial" {
+	if forceQueue || risk == "High" || conn.connectionType() == "Serial" || adbUnboundTarget(conn) {
 		return ConnAutoApproval{}, false
 	}
 	if adbTransferDirective(conn, command) {

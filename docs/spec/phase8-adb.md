@@ -14,10 +14,10 @@
 3. `execute_command` は adb の接続先では `adb -s <シリアル> shell <コマンド>` になる。承認・承認省略・`client_request_id`・タイムアウト・出力上限は SSH と同じ。
 4. ファイルとパッケージの操作は `#adb ...` という**指令**（§5.2）を承認キューに入れて行う。`#` で始まるので、シェルのコマンドと取り違えることはない。人は承認画面で指令の中身（APK のパス・SHA-256・端末のパス）を読める。
 5. MCP ツール `adb_install` / `adb_uninstall` / `adb_push` / `adb_pull` / `adb_screencap` / `adb_logcat` は指令を組み立てて `execute_command` と同じ処理に渡す。`adb_fetch_artifact` は取得したファイル・画面を返し、`adb_devices` は接続中の端末を列挙する（どちらも端末を操作しないので承認なし）。
-6. リスクは Android 向けの規則で判定する（§6）。`install` / `uninstall` は常に High（承認省略不可）。`pm uninstall`・`pm clear`・`reboot`・`rm` などは High、`settings put`・`am force-stop`・`input` などは Medium、`getprop`・`dumpsys`・`pm list`・`ls`・`cat`・`logcat -d` は Low。
+6. リスクは Android 向けの規則で判定する（§6）。`install` / `uninstall` は常に High（承認省略不可。人がエージェントのリスク上限を High にしていても承認待ち）。`pm uninstall`・`pm clear`・`reboot`・`rm` などは High、`settings put`・`am force-stop`・`input` などは Medium、`getprop`・`dumpsys`・`pm list`・`ls`・`cat`・`logcat -d` は Low。
 7. 実行先の指紋は `adb:<シリアル>`。要求後に接続先のシリアルを変えると、承認は `target_changed` で拒まれる。
 8. DB は user_version を 6 に上げ、`connections` に `adb_path` / `adb_serial` / `adb_transport` を足す。
-9. GUI：接続先の編集画面に種別「ADB」、シリアル・無線 adb・adb のパスの欄、「検出」ボタン（`adb devices -l` の結果を候補に出す）を足す。adb の接続先にはターミナルを開かない。
+9. GUI：接続先の編集画面に種別「ADB」、シリアル・無線 adb・adb のパスの欄、「検出」ボタン（`adb devices -l` の結果を候補に出す）を足す。「検出」（`ListADBDevices`）が起動するのは、空（自動検出）・保存済みの接続先の `adbPath`・ファイル名が `adb`（Windows は `adb.exe`）のパスだけで、ほかのパスは断る。Web 管理画面からの呼び出しは管理監査（admin_audit）に `adbPath` を残す。adb の接続先にはターミナルを開かない。
 
 ---
 
@@ -131,7 +131,7 @@ phase9-ux.md の「integrate（adb の接続先との組み合わせ）」にま
    - どちらも空：全端末がちょうど1台で `device` 状態ならそれを使う。2台以上つながっていれば（状態を問わず）`adb_device_ambiguous` とし、メッセージに全端末のシリアルと機種を並べる。0台なら `adb_device_not_found`。
 5. 以降の adb 呼び出しはすべて `-s <決めたシリアル>` を付ける。
 
-実行先の指紋（`targetFingerprint`）は `adb:<adbSerial または adbTransport>`、どちらも空なら `adb:auto`。要求時と承認時で違えば `target_changed`。
+実行先の指紋（`targetFingerprint`）は `adb:<adbSerial または adbTransport>`、どちらも空なら `adb:auto`。要求時と承認時で違えば `target_changed`。`adb:auto` の接続先には接続先の自動通過（u03）を設定できない（`auto_unsupported`。つなぐ端末が替わっても効いてしまうため。シリアルを設定する）。
 
 ### 5.2 コマンドと指令
 
@@ -189,23 +189,30 @@ phase9-ux.md の「integrate（adb の接続先との組み合わせ）」にま
 
 | 指令 | リスク | 理由 |
 |---|---|---|
-| install / uninstall | High | アプリの入れ替えは端末の挙動を変える。承認省略の対象にしない |
+| install / uninstall | High | アプリの入れ替えは端末の挙動を変える。承認省略の対象にしない（人がリスク上限を High にした強制の承認省略でも承認待ち） |
 | push（`upload:`） | Medium | 端末への書き込み |
-| push（ゲート PC のパス） | High | ゲート PC の任意のファイルを端末に出せてしまう（pull と組むと持ち出せる） |
+| push（ゲート PC のパス） | High | ゲート PC の任意のファイルを端末に出せてしまう（pull と組むと持ち出せる）。install / uninstall と同じく、強制の承認省略でも承認待ち |
 | pull / screencap / logcat | Low | 読むだけ |
-| 書式が不正 | High | 読めないものは High（既存の方針） |
+| 書式が不正 | High | 読めないものは High（既存の方針）。強制の承認省略でも承認待ち |
+
+`needsHumanApproval` は、承認省略（強制の High を含む）を見る前に、install / uninstall / ゲート PC のパスの push / 不正な指令を承認待ちにする（`adbAlwaysHumanDirective`。put_file / get_file と同じ扱い）。中身を送った push（`upload:`）は Medium で、通常の承認省略の規則に従う。
 
 ### 6.2 adb shell のコマンド（`analyzeADBCommand`）
 
-既存の `analyzeCommand` と同じく、クォート・`$`・リダイレクトなど読めないものは High、`;` `|` `&&` で区切った各部分の最大を取る。各部分は Android の規則を先に見て、該当しなければ既存の規則（`ls`・`cat` は Low、`rm`・`reboot`・`kill` は High など）に落とす。
+既存の `analyzeCommand` と同じく、クォート・`$`・リダイレクトなど読めないものは High、`;` `|` `&&` で区切った各部分の最大を取る。各部分は、先頭の `VAR=値` と既存の判定が知っている包み語（`env`・`nice`・`ionice`・`timeout`・`nohup`・`xargs`・`command`・`stdbuf`・`time`・`sudo`・`doas`）を外したあとの命令に Android の規則を当て、該当しなければ既存の規則（`ls`・`cat` は Low、`rm`・`reboot`・`kill` は High など）に落とす（`analyzeSegmentWith` に Android の規則 `androidSegmentRule` を渡す）。包み語を挟むと既定の Medium に落ちていた（最終監査で指摘）。包み語を通したものは Low にはならない（Medium 以上）。
 
 | コマンド | リスク |
 |---|---|
-| `getprop`、`dumpsys`（`set`/`reset`/`unplug`/`enable`/`disable` など無し）、`pm list|path|dump`、`cmd package list ...`、`settings get|list`、`wm size|density`（値なし）、`logcat -d`、`screencap`（ファイル指定なし）、`content query` | Low |
+| `getprop`、`dumpsys`（状態を変える使い方を除く。下記）、`pm list|path|dump`、`cmd package list ...`、`settings get|list`、`wm size|density`（値なし）、`logcat -d`、`screencap`（ファイル指定なし）、`content query` | Low |
 | `setprop`、`input`、`am`（下記以外）、`settings put|delete|reset`、`pm` のその他（install・disable・grant など）、`svc`、`cmd` のその他、`monkey`、`screenrecord`、`uiautomator`、`ime`、`logcat`（`-d` なし、または `-c` など）、`wm` の変更 | Medium |
-| `pm uninstall|clear|reset-permissions|trim-caches`、`cmd package uninstall ...`、`svc power reboot|shutdown`、`am broadcast ... MASTER_CLEAR / FACTORY_RESET`、`wipe`、`recovery`、`vdc`、`sm format|partition|forget`、`su`（既存の interpreter 扱い）、`rm`・`reboot` など既存の破壊的コマンド | High |
+| `pm uninstall|clear|reset-permissions|trim-caches`、`cmd package uninstall ...`、`cmd activity broadcast ... MASTER_CLEAR`、`svc power reboot|shutdown`、`am broadcast ... MASTER_CLEAR / FACTORY_RESET`、`wipe`、`recovery`、`vdc`、`sm format|partition|forget`、`su`（既存の interpreter 扱い）、`rm`・`reboot` など既存の破壊的コマンド | High |
 
-`toybox <cmd>` は `<cmd>` として判定する。
+`toybox <cmd>` と `busybox <cmd>` は `<cmd>` として判定する（包み語の後ろでも、`toybox nice pm clear` のように中に包み語があっても同じ）。`busybox` だけ・オプション付きは既存どおり High（interpreter 扱い）。
+
+- `cmd package …` は `pm …`、`cmd activity …` は `am …` として判定する（`cmd -w …` のように先頭のオプションは読み飛ばす）。
+- `run-as <パッケージ> <コマンド…>` は包み語として扱い、パッケージ名（と `--user <番号>`）を読み飛ばして中のコマンドを判定する。結果は Medium 以上。コマンドが無い（アプリの権限でシェルを開く）・読めないオプションは High。
+- `dumpsys` は端末の状態を変える使い方を Medium にする: `set`・`reset`・`unplug`・`force-idle`・`unforce`・`step`・`enable`・`disable`・`whitelist`・`tempwhitelist`・`set-standby-bucket`・`run`・`--reset`・`--enable`・`--disable` などの語、`+` で始まる引数、`deviceidle`・`battery`・`jobscheduler`・`usagestats`・`power`・`netpolicy` のサービス名の後ろに引数があるもの。`dumpsys battery`・`dumpsys meminfo <pkg>` のような読み取りは Low のまま。
+- `mksh`・`ash`・`hush`・`toysh` も既存の interpreter（High）に足した（SSH の判定にも効く）。
 
 ---
 
@@ -260,7 +267,7 @@ phase9-ux.md の「integrate（adb の接続先との組み合わせ）」にま
 - adb の接続先ではターミナルを開かない（`StartTerminal` は `adb_not_interactive`、「ターミナルを開く」と新しいシェルの選択肢から外す）。対話シェルは将来の課題。
 - AI 専用セッション（`open_session`）は adb では開かない（1行ずつ `execute_command` を使う）。
 - ホスト鍵・キーチェーン・パスワード関連の処理は SSH の接続先だけに効くよう、`connectionType() == "Serial"` で分けていた箇所を `hasSSH()` に揃えた。
-- Web 管理画面（headless）の許可表 `webCallable` に `ListADBDevices`（読み取り）を足した。
+- Web 管理画面（headless）の許可表 `webCallable` に `ListADBDevices` を足した。指定したパスの adb をゲート PC 上で起動するので、管理監査（admin_audit）に残す（`adbPath` を記録。最終監査で読み取り扱いから変更）。
 
 ---
 
@@ -287,6 +294,9 @@ phase9-ux.md の「integrate（adb の接続先との組み合わせ）」にま
 | `TestADBPullPushInstallUninstallLogcat` | 各操作の指令・リスク・adb の引数・結果、ディレクトリ pull の拒否、install 失敗 |
 | `TestADBToolInputErrors` | adb 以外の接続先、入力の誤りはキューに入らない |
 | `TestADBBypassScreencapInline` | 承認省略で Low はその場で結果（画面つき）、High は承認待ち |
+| `TestADBRiskThroughWrappers` / `TestADBWrappedHighNeverBypassed`（final_audit_1227_test.go） | 包み語・toybox / busybox・`cmd activity`・`run-as` を挟んでも High は High、Medium の承認省略と自動通過で通らない |
+| `TestADBForcedHighBypassStillQueuesInstallUninstallLocalPush` | リスク上限 High の承認省略でも install / uninstall / ゲート PC のパスの push / 不正な指令は承認待ち |
+| `TestADBUnboundRefusesConnAutoApproval` / `TestListADBDevicesRestrictsPath` / `TestADBDumpsysStateChangesNotLow` | `adb:auto` に自動通過を作らない、「検出」は adb だけを起動、状態を変える dumpsys は Medium 以上 |
 | `TestADBTimeout`、`TestADBNoAISession`、`TestADBToolsListed` | タイムアウト、AI セッション拒否、ツール一覧 |
 | frontend `editor.test.js` / `model.test.js` | ADB の欄・検出ボタン（2台の候補、1台なら自動入力）・保存内容・SSH の保存内容に adb 項目が混ざらない・変更検知 |
 

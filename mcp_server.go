@@ -919,6 +919,32 @@ func (a *App) requestOwner(id string) (string, bool) {
 
 // requestView is the agent-facing shape of a request (get_request_status and,
 // without output, get_command_history).
+// expiredNextAction tells the agent what to do with an expired request.
+// Only commands can be resubmitted: a file transfer, an adb install / push of
+// sent bytes and an AI session line answer not_resubmittable / not_found, so
+// they get their own advice (final audit).
+func expiredNextAction(req CommandRequest, aiLine bool) string {
+	switch {
+	case req.Transfer != nil:
+		return "nobody approved this file transfer before expires_at; file transfers cannot be resubmitted, call put_file / get_file again"
+	case aiLine || req.SessionID != "":
+		return "nobody approved this AI session line before expires_at; AI session lines cannot be resubmitted, call send_line again"
+	case strings.HasPrefix(req.TargetFP, "adb:") && expiredADBUpload(req.Command):
+		return "nobody approved this request before expires_at; adb_install / adb_push with apk_base64 / content_base64 cannot be resubmitted, call the tool again with the content"
+	}
+	return "nobody approved this request before expires_at; call resubmit_request with this request_id to queue the same command again"
+}
+
+// expiredADBUpload is adbUploadDirective without the connection (the
+// request's adb: fingerprint says it ran on one).
+func expiredADBUpload(command string) bool {
+	if !isADBDirective(command) {
+		return false
+	}
+	op, err := parseADBDirective(command)
+	return err == nil && (op.kind == "install" || op.kind == "push") && adbUploadPattern.MatchString(op.src)
+}
+
 func requestView(req CommandRequest, includeOutput bool) map[string]any {
 	out := map[string]any{
 		"request_id":        req.ID,
@@ -968,7 +994,7 @@ func requestView(req CommandRequest, includeOutput bool) map[string]any {
 		// Say it in so many words: nobody approved it, and it can be
 		// queued again as is (u05).
 		out["expired"] = true
-		out["next_action"] = "nobody approved this request before expires_at; call resubmit_request with this request_id to queue the same command again"
+		out["next_action"] = expiredNextAction(req, false)
 	}
 	if req.ExitCode != nil {
 		out["exit_code"] = *req.ExitCode
@@ -1193,7 +1219,7 @@ func mcpTools() []map[string]any {
 		"decided_at":         str("承認・拒否の日時"),
 		"expires_at":         str("承認待ちの期限（RFC3339）"),
 		"expires_in_seconds": map[string]any{"type": "integer", "description": "pending のとき、承認期限までの残り秒数"},
-		"expired":            boolean("承認されないまま期限が切れた（state=expired）。resubmit_request で出し直せます"),
+		"expired":            boolean("承認されないまま期限が切れた（state=expired）。resubmit_request で出し直せます（ファイル転送・中身を送った adb_install / adb_push・AI セッションの行は除く。next_action を見る）"),
 		"resubmitted_from":   str("resubmit_request で出し直した要求なら、元の request_id"),
 		"next_action":        str("次に呼ぶべき操作"),
 		"exit_code":          map[string]any{"type": "integer"},
@@ -1339,7 +1365,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":        "get_request_status",
 			"title":       "要求の状態を取得",
-			"description": "request_id の状態と結果を返します。request_id は完全な ID のほか、一意に決まる前方一致（REQ-<13桁の時刻>- を含む）でも引けます（引けたら resolved_from に元の値が入ります。複数当たると ambiguous_request_id と candidate_request_ids）。エージェント用トークンで認証した場合、ほかのエージェント（別のトークン）の要求は not_found になります。not_found には hint が付きます。wait_seconds を指定すると、いずれかの要求が終端状態になるかその秒数が経つまで待ってから返します。wait_seconds は 30〜45 秒を推奨します（多くの MCP クライアントは約 60 秒で呼び出しを打ち切るため）。最大 45 秒で、範囲外の値は拒否せず 0〜45 に丸め、wait.clamped と wait.applied_seconds で知らせます。終わったかどうかは各要求の finished（true なら終端状態）か all_finished で判定してください。終端状態は " + strings.Join(finalRequestStates, " / ") + " です。finished が false の間は同じ呼び出しを繰り返します。承認待ちの要求には expires_at と expires_in_seconds が付きます。期限を過ぎた要求は state=expired・expired=true で返り、resubmit_request で出し直せます。結果は outcome で判断してください: completed（実行済み。終了コードは exit_code で、非ゼロでも completed）/ gate_failed（拒否・期限切れ・接続不可・認証失敗など。理由は gate_reason）/ aborted（タイムアウト・中断）。state は互換のため従来の値（非ゼロ終了は failed）のままです。state=pending は人の承認待ち、running / auto_running は実行中です。pending の要求には queue_position（承認待ちの中で古い順に何番目か、1 が先頭）と queue_length を付けます。",
+			"description": "request_id の状態と結果を返します。request_id は完全な ID のほか、一意に決まる前方一致（REQ-<13桁の時刻>- を含む）でも引けます（引けたら resolved_from に元の値が入ります。複数当たると ambiguous_request_id と candidate_request_ids）。エージェント用トークンで認証した場合、ほかのエージェント（別のトークン）の要求は not_found になります。not_found には hint が付きます。wait_seconds を指定すると、いずれかの要求が終端状態になるかその秒数が経つまで待ってから返します。wait_seconds は 30〜45 秒を推奨します（多くの MCP クライアントは約 60 秒で呼び出しを打ち切るため）。最大 45 秒で、範囲外の値は拒否せず 0〜45 に丸め、wait.clamped と wait.applied_seconds で知らせます。終わったかどうかは各要求の finished（true なら終端状態）か all_finished で判定してください。終端状態は " + strings.Join(finalRequestStates, " / ") + " です。finished が false の間は同じ呼び出しを繰り返します。承認待ちの要求には expires_at と expires_in_seconds が付きます。期限を過ぎた要求は state=expired・expired=true で返り、resubmit_request で出し直せます（ファイル転送・中身を送った adb_install / adb_push・AI セッションの行は出し直せないので、next_action に従って元のツールで送り直してください）。結果は outcome で判断してください: completed（実行済み。終了コードは exit_code で、非ゼロでも completed）/ gate_failed（拒否・期限切れ・接続不可・認証失敗など。理由は gate_reason）/ aborted（タイムアウト・中断）。state は互換のため従来の値（非ゼロ終了は failed）のままです。state=pending は人の承認待ち、running / auto_running は実行中です。pending の要求には queue_position（承認待ちの中で古い順に何番目か、1 が先頭）と queue_length を付けます。",
 			"annotations": map[string]any{"title": "要求の状態を取得", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",

@@ -20,6 +20,15 @@ GUI 版・headless 版（Web 管理画面）の両方に入ります（コアと
 - adb と u01〜u10 の組み合わせ: `adb_*` にも `title` / `purpose` / `approval_ttl` と agent_name の扱い（u08）が効く。接続先の自動通過は High の adb 操作と `adb_install` / `adb_push`（端末へのファイル送信）を通さず、それらの要求から自動通過も設定できない。`put_file` / `get_file` は SSH だけ（adb では `adb_not_supported`。`adb_push` / `adb_pull` を使う）。中身を送った `adb_install` / `adb_push` は承認待ちが最長 24 時間で `resubmit_request` できない。`resubmit_request` は adb の要求を Android の規則で判定し直す。作業フォルダ・PATH・環境変数（u10）と AI セッションは SSH だけ（adb の接続先では設定できず、`list_hosts` は `ai_session_available: false`）。`adb_fetch_artifact` も request_id の前方一致で引ける
 - データベースを v6 に更新: v1.03（v5）の DB は起動時にバックアップを取ってから 1 段で v6 にする（adb の列と、上の u03〜u10 の表・列）。v6 の DB は v1.03 以前の版では開けません（「新しいバージョン（v6）で作成されています」で止まる。戻すときは移行前のバックアップを使う）
 - 項目どうしの組み合わせ: ファイル転送の要求からは自動通過を設定できない／`resubmit_request` はファイル転送を出し直さず、`redact`・件名・用途を引き継ぐ／ファイル転送と出し直しでも agent_name の食い違いは `warning` で続行
+- 出す前の最終監査で直したこと:
+  - adb shell のリスク判定: `env` / `nice` / `timeout` / `nohup` / `xargs` / `command` / `stdbuf` / `time` などの包み語、`toybox` / `busybox`、`run-as <パッケージ>` を挟むと Android の規則が当たらず Medium になっていたのを、外した中の命令で判定するよう修正（`nice pm uninstall` などは High）。`cmd activity` は `am` と同じ判定。状態を変える `dumpsys`（`deviceidle whitelist +…`・`force-idle`・`battery set / unplug / reset` など）は Medium。`mksh` / `ash` / `hush` / `toysh` を interpreter（High）に追加
+  - `adb_install` / `adb_uninstall`・ゲート PC のパスの `adb_push`・不正な adb 指令は、承認省略のリスク上限を High にしたエージェントでも承認待ちにする（仕様どおり承認省略の対象外）
+  - 承認待ちの通知・Webhook のコマンドで PEM の秘密鍵をブロックごと伏せる（END の無いもの・切れたものも）
+  - 401 の `hint` の誤りを修正: `--issue-agent-token` は確かめるだけでなくトークンを作り直す（前の値は猶予の間だけ有効）
+  - `put_file` / `get_file` の `client_request_id` を別の中身・パス・向き・上書き・接続先で使い回すと `idempotency_conflict`
+  - シリアルも無線 adb のアドレスも無い adb の接続先（`adb:auto`）には接続先の自動通過を設定できない（`auto_unsupported`）
+  - 接続先の編集の「検出」（`ListADBDevices`）が起動するのは adb（ファイル名 `adb` / `adb.exe`）か保存済みの接続先の adbPath だけ。Web 管理画面からの呼び出しは管理監査に残す
+  - 期限切れの要求の `next_action` は、出し直せない種類（ファイル転送・中身を送った `adb_install` / `adb_push`・AI セッションの行）に `resubmit_request` を案内しない
 
 ## Ver.20261102-01（v1.03）
 

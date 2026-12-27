@@ -125,13 +125,11 @@ func (n pendingNotice) body() string {
 }
 
 // noticeCommand is the command as quoted in notifications: secrets masked
-// (the AI session redaction rules), one line, at most noticeCommandRunes.
+// (the AI session redaction rules, PEM private key blocks included, also
+// unterminated ones), one line, at most noticeCommandRunes. Redaction runs
+// on the whole command before it is cut, so a cut never shows key text.
 func noticeCommand(command string) string {
-	lines := strings.Split(command, "\n")
-	for i, line := range lines {
-		lines[i], _ = redactSecrets(line)
-	}
-	return ellipsize(strings.Join(strings.Fields(strings.Join(lines, " ")), " "), noticeCommandRunes)
+	return ellipsize(strings.Join(strings.Fields(redactSecretText(command)), " "), noticeCommandRunes)
 }
 
 // ellipsize cuts s to max runes and marks the cut with "…".

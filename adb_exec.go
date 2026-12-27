@@ -745,18 +745,84 @@ func analyzeADBCommand(command string) commandAnalysis {
 	return result
 }
 
+// analyzeADBSegment is analyzeSegment with the Android rules applied to the
+// command that actually runs: leading VAR=value and every wrapper the generic
+// analyzer knows (env, nice, timeout, nohup, xargs, command, stdbuf, time,
+// sudo, ...) are peeled first, and toybox / busybox applets and run-as are
+// looked through (final audit: a wrapper in front of pm uninstall made it
+// Medium, which approval bypass and connection auto-approval let through).
 func analyzeADBSegment(words []string) commandAnalysis {
-	if len(words) == 0 {
-		return commandAnalysis{risk: "Low"}
+	return analyzeSegmentWith(words, androidSegmentRule)
+}
+
+// adbMultiCallTools run their first operand as the command (toybox ls,
+// busybox rm ...).
+var adbMultiCallTools = map[string]bool{"toybox": true, "busybox": true}
+
+func androidSegmentRule(name string, args []string) (commandAnalysis, bool) {
+	switch {
+	case adbMultiCallTools[name]:
+		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+			// toybox alone lists applets; options (--list, --install ...)
+			// are not read: leave them to the generic rules (busybox is an
+			// interpreter there, so High).
+			return commandAnalysis{}, false
+		}
+		inner := analyzeADBSegment(args)
+		out := commandAnalysis{risk: "Low"}
+		out.note(name + " " + reasonName(path.Base(args[0])) + " は " + reasonName(path.Base(args[0])) + " として判定")
+		out.merge(inner)
+		return out, true
+	case name == "run-as":
+		return analyzeRunAs(args), true
+	case name == "cmd":
+		// cmd <service> ...: cmd package = pm, cmd activity = am.
+		rest := args
+		for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+			rest = rest[1:] // cmd -w ...
+		}
+		if len(rest) > 0 {
+			switch rest[0] {
+			case "package":
+				return androidCommandAnalysis("pm", rest[1:])
+			case "activity":
+				return androidCommandAnalysis("am", rest[1:])
+			}
+		}
 	}
-	name, args := path.Base(words[0]), words[1:]
-	if name == "toybox" && len(args) > 0 {
-		return analyzeADBSegment(args)
+	return androidCommandAnalysis(name, args)
+}
+
+func androidCommandAnalysis(name string, args []string) (commandAnalysis, bool) {
+	risk, ok := androidCommandRisk(name, args)
+	if !ok {
+		return commandAnalysis{}, false
 	}
-	if risk, ok := androidCommandRisk(name, args); ok {
-		return commandAnalysis{risk: risk, reasons: []string{fmt.Sprintf("Android の %s は %s（adb の規則）", name, risk)}}
+	return commandAnalysis{risk: risk, reasons: []string{fmt.Sprintf("Android の %s は %s（adb の規則）", reasonName(name), risk)}}, true
+}
+
+// analyzeRunAs reads `run-as [--user N] <package> <command...>`: the inner
+// command runs with the app's permissions, so it is classified like any
+// other line and the result is at least Medium. Without a command run-as
+// starts a shell, and unknown options cannot be read: both are High.
+func analyzeRunAs(args []string) commandAnalysis {
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		switch {
+		case args[0] == "--user" && len(args) > 1 && isNumber(args[1]):
+			args = args[2:]
+		case strings.HasPrefix(args[0], "--user=") && isNumber(strings.TrimPrefix(args[0], "--user=")):
+			args = args[1:]
+		default:
+			return highAnalysis("run-as のオプションを読み取れない")
+		}
 	}
-	return analyzeSegment(words)
+	if len(args) < 2 {
+		return highAnalysis("run-as にコマンドが無い（アプリの権限でシェルを開く）")
+	}
+	out := commandAnalysis{risk: "Medium"}
+	out.note("run-as 経由でアプリの権限で実行")
+	out.merge(analyzeADBSegment(args[1:]))
+	return out
 }
 
 // adbRiskReasons explains classifyADBRisk(command) for risk_reasons and the
@@ -804,6 +870,28 @@ func adbTransferDirective(conn Connection, command string) bool {
 	return err != nil || op.kind == "install" || op.kind == "push"
 }
 
+// adbAlwaysHumanDirective reports an adb directive no approval bypass may
+// run, forced (High) grants included: install, uninstall, push from a path
+// on the gate PC, and a directive that cannot be parsed (phase8-adb.md §6.1).
+// A push of sent bytes (upload:<sha256>) is Medium and follows the normal
+// bypass rules.
+func adbAlwaysHumanDirective(conn Connection, command string) bool {
+	if !conn.isADB() || !isADBDirective(command) {
+		return false
+	}
+	op, err := parseADBDirective(command)
+	if err != nil {
+		return true
+	}
+	switch op.kind {
+	case "install", "uninstall":
+		return true
+	case "push":
+		return !adbUploadPattern.MatchString(op.src)
+	}
+	return false
+}
+
 // adbUploadDirective reports an install / push directive whose source is
 // bytes the agent sent (upload:<sha256>). Those bytes are kept for
 // adbFileTTL only, so such a request waits at most that long for approval
@@ -829,7 +917,7 @@ func androidCommandRisk(name string, args []string) (string, bool) {
 		}
 		return "Medium", true
 	case "dumpsys":
-		if hasArg(args, "set", "reset", "unplug", "force-idle", "enable", "disable", "clear", "step", "--reset") {
+		if dumpsysChangesState(args) {
 			return "Medium", true
 		}
 		return "Low", true
@@ -894,6 +982,35 @@ func androidCommandRisk(name string, args []string) (string, bool) {
 		return "Medium", true
 	}
 	return "", false
+}
+
+// dumpsysStateServices take subcommands that change the device (dumpsys
+// deviceidle whitelist +pkg / force-idle / step, dumpsys battery set /
+// unplug / reset ...): any argument after these service names is Medium.
+var dumpsysStateServices = map[string]bool{
+	"deviceidle": true, "battery": true, "jobscheduler": true, "usagestats": true, "power": true,
+	"netpolicy": true,
+}
+
+// dumpsysStateWords change state whatever the service.
+var dumpsysStateWords = []string{
+	"set", "reset", "unplug", "force-idle", "unforce", "force-inactive", "force-active", "enable", "disable",
+	"clear", "step", "whitelist", "tempwhitelist", "except-idle-whitelist", "sys-whitelist", "set-inactive",
+	"set-standby-bucket", "run", "cancel", "timeout", "monitor-battery", "--reset", "--enable", "--disable",
+	"--write", "reset-stats",
+}
+
+func dumpsysChangesState(args []string) bool {
+	if hasArg(args, dumpsysStateWords...) {
+		return true
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a, "+") {
+			return true // whitelist +pkg style
+		}
+	}
+	ops := nonOptions(args)
+	return len(ops) > 1 && dumpsysStateServices[ops[0]]
 }
 
 // ---- execution (§5) --------------------------------------------------------
@@ -1305,7 +1422,15 @@ type ADBDeviceList struct {
 
 // ListADBDevices runs `adb devices -l` with adbPath ("" = auto-detect), so
 // the editor can bind a connection to one of several attached devices.
+//
+// The path comes from the editor form, also over the Web admin, so not any
+// program may be started with it: only "" (auto-detect), the adbPath of a
+// saved connection, or a file named adb / adb.exe (a typical platform-tools
+// location). The Web call is recorded in admin_audit (webapi.go).
 func (a *App) ListADBDevices(adbPath string) ADBDeviceList {
+	if !a.adbProbePathAllowed(adbPath) {
+		return ADBDeviceList{Devices: []adbDevice{}, Message: "adb のパスは、ファイル名が adb（Windows は adb.exe）のものか、保存済みの接続先の adbPath だけを指定できます"}
+	}
 	bin := resolveADBBinary(adbPath)
 	out := ADBDeviceList{ADB: bin, Devices: []adbDevice{}}
 	if !bin.Found {
@@ -1323,6 +1448,34 @@ func (a *App) ListADBDevices(adbPath string) ADBDeviceList {
 	out.Devices = append(out.Devices, devices...)
 	out.Message = fmt.Sprintf("%d 台の端末が見つかりました（adb: %s）", len(devices), bin.Path)
 	return out
+}
+
+// adbProbePathAllowed reports whether ListADBDevices may run adbPath.
+func (a *App) adbProbePathAllowed(adbPath string) bool {
+	p := strings.TrimSpace(adbPath)
+	if p == "" || adbProgramName(p) {
+		return true
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, conn := range a.conns {
+		if conn.isADB() && strings.TrimSpace(conn.AdbPath) == p {
+			return true
+		}
+	}
+	return false
+}
+
+// adbProgramName reports a path whose file name is adb (adb.exe on Windows).
+func adbProgramName(p string) bool {
+	base := p
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
+	}
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(base, "adb.exe") || strings.EqualFold(base, "adb")
+	}
+	return base == "adb"
 }
 
 // adbHostEntry is a list_hosts row of an adb connection.
