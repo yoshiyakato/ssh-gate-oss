@@ -373,7 +373,17 @@
     <div class="wrap body">
       <p class="sec-label" data-i18n="v1.label">v1 の変更</p>
       <h2 class="sec-title" data-i18n="v1.title">安全の層を、もう一段厚く。</h2>
-      <p class="v1-note" data-i18n="v1.note">v1 で加わった主な変更です。「新機能」は新しくできるようになったこと、「安全」は承認と実行の守りを固めたものです。</p>
+      <p class="v1-note" data-i18n="v1.note">v1 で加わった主な変更です。「v1.04」は最新版で加わったもの、「新機能」は新しくできるようになったこと、「安全」は承認と実行の守りを固めたものです。</p>
+
+      <h3 class="v1-group"><span class="pill new" data-i18n="v1.v104.pill">v1.04</span><span data-i18n="v1.v104.h">Android 端末・ファイル・自動通過</span></h3>
+      <ul class="feat-list">
+        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.e1.h">Android 端末（adb）を接続先に</h4><p data-i18n="v1.e1.p">接続先の種類に「ADB」を足しました。USB や無線でつないだ Android 端末へ、SSH と同じ承認キューを通してコマンドを送れます。編集画面の「検出」で、つながっている端末（シリアル・機種）を一覧から選べます。MCP には <code>adb_devices</code>・<code>adb_install</code>・<code>adb_uninstall</code>・<code>adb_push</code>・<code>adb_pull</code>・<code>adb_screencap</code>・<code>adb_logcat</code>・<code>adb_fetch_artifact</code> を足しました。端末が 2 台以上つながっているときは、シリアルを決めていない接続先からは送らずに止めます。macOS では Homebrew や Android SDK の adb を自動で探します。</p></div></li>
+        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.e2.h">ファイルの受け渡し（SFTP）</h4><p data-i18n="v1.e2.p">SSH の接続先に <code>put_file</code> / <code>get_file</code> を足しました。必ず承認を通し、承認画面にファイル名・サイズ・向き・SHA-256 を出します。大きさには上限（既定 1024 KB）があり、sha256 を返します。</p></div></li>
+        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.e3.h">承認した後の自動通過</h4><p data-i18n="v1.e3.p">承認画面で、その接続先の、承認した危険度（Low か Medium）までの命令を 8 時間・24 時間・7 日間 自動で通すよう選べます。High の命令、設定で承認必須にした命令（<code>sudo</code>・本番の印など）、ファイルの受け渡し、adb のインストール・アンインストール・送り込みは、期間中も毎回承認です。シリアルの接続先と、端末を決めていない adb の接続先では選べません。自動で通した分も記録に残り、画面から一覧・取り消しできます。危険度の判定は命令の形から決める目安です。Medium まで通す期間は、判定を外れた命令が人の承認なしに走っても困らない接続先でだけ使ってください。</p></div></li>
+        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.e4.h">承認待ちの期限・件名・通知</h4><p data-i18n="v1.e4.p">申請ごとに承認待ちの期限を選べます。期限が切れた申請は「期限切れ」で返り、<code>resubmit_request</code> で同じ中身を出し直せます。申請には件名と用途を付けられ、承認画面と一覧に出ます。承認待ちが来たら OS（headless ではブラウザ）の通知と、任意の Webhook で知らせます。<code>get_request_status</code> は待ち行列の何番目か（<code>queue_position</code>）も返します。</p></div></li>
+        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.e5.h">接続先ごとの作業フォルダ・PATH・環境変数</h4><p data-i18n="v1.e5.p">接続先に作業フォルダ・PATH・環境変数を登録でき、MCP のコマンドと AI セッションに自動で効きます。毎回の <code>cd</code> や PATH の指定が要りません（SSH の接続先だけ）。</p></div></li>
+        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.e6.h">トークンの取り出しを簡単に</h4><p data-i18n="v1.e6.p">トークンの画面に、そのまま貼れる <code>claude mcp add …</code> の一行と、この端末でトークンを表示するコマンドを出し、写すボタンを付けました。作り直した後も、前のトークンを短い猶予（既定 10 分）の間は使えます。401 の応答には、理由（トークンの違い・失効・ポート違いの可能性）を入れました。</p></div></li>
+      </ul>
 
       <h3 class="v1-group"><span class="pill new" data-i18n="v1.new.pill">新機能</span><span data-i18n="v1.new.h">使い方が広がる</span></h3>
       <ul class="feat-list">
@@ -386,14 +396,14 @@
         <!-- TODO: screenshot — 複数タブのターミナル、上部のサーバータブ、新しいサイドバー、接続先編集画面の画像をここに追加する -->
         <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.n5.h">パスワードは OS のキーチェーンへ</h4><p data-i18n="v1.n5.p">接続先のパスワードは SQLite ではなく、OS のキーチェーン（macOS のキーチェーン、Windows の資格情報マネージャー、Linux の Secret Service）に保存します。キーチェーンが使えないときも、平文で DB に書くことはしません（そのセッションの間だけ使うことはできます）。DB に残っていた平文のパスワードは、起動時にキーチェーンへ移します。SSH 鍵のパスフレーズは既定では保存せず、入力するときに「キーチェーンに保存する」を選んだときだけ保存します。headless では保存先を <code>keychain</code> / <code>file</code>（0600 の <code>secrets.json</code>）/ <code>env</code> から選べます。</p></div></li>
         <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.d6.h">接続先の管理と編集画面</h4><p data-i18n="v1.d6.p">接続先は名前ではなく不変の ID で管理するため、名前を変えても履歴やタブがついてきます。パスワードは保存後に画面へ返しません（空欄のまま保存すれば、保存済みの値を保ちます）。「接続テスト」は保存前の入力でも試せて、保存済みの状態は書き換えません。編集画面には「保存済み／未保存の変更あり」を表示し、未保存のまま移ろうとすると確認します。</p></div></li>
-        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.d8.h">MCP：結果の取得・再送・終了コード</h4><p data-i18n="v1.d8.p"><code>get_request_status</code> で、承認キューに入った要求の状態と結果を取得できます（<code>wait_seconds</code> で最大 45 秒待てます。推奨 30〜45 秒。終わったかは <code>finished</code> で分かります）。<code>client_request_id</code> を付ければ、24 時間以内の同じ接続先・同じコマンドの再送は新しく実行せず、同じ <code>request_id</code> を返します（中身が違えば <code>idempotency_conflict</code>）。<code>request_id</code> は末尾が欠けても一意な前方一致で引け、<code>get_command_history</code> は <code>client_request_id</code> でも引けます。結果には <code>exit_code</code> が入り、失敗は <code>isError</code> で判定できます。</p></div></li>
+        <li><span class="num">+</span><div class="ft"><h4 data-i18n="v1.d8.h">MCP：結果の取得・再送・終了コード</h4><p data-i18n="v1.d8.p"><code>get_request_status</code> で、承認キューに入った要求の状態と結果を取得できます（<code>wait_seconds</code> で最大 45 秒待てます。推奨 30〜45 秒。終わったかは <code>finished</code> で分かります）。<code>client_request_id</code> を付ければ、24 時間以内の同じ接続先・同じコマンドの再送は新しく実行せず、同じ <code>request_id</code> を返します（中身が違えば <code>idempotency_conflict</code>）。<code>request_id</code> は末尾が欠けても一意な前方一致で引け、<code>get_command_history</code> は <code>client_request_id</code> でも引けます。結果には <code>exit_code</code> が入ります。0 以外で終わっても <code>isError</code> にはならないので、<code>outcome</code>（<code>completed</code>・<code>gate_failed</code>・<code>aborted</code>・<code>pending</code>・<code>running</code>）と <code>exit_code</code> で見分けます。</p></div></li>
       </ul>
 
       <h3 class="v1-group"><span class="pill done" data-i18n="v1.safe.pill">安全</span><span data-i18n="v1.safe.h">承認と実行の守りを固める</span></h3>
       <ul class="feat-list">
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d1.h">ブラウザ経由の攻撃を遮断</h4><p data-i18n="v1.d1.p">悪意ある Web ページから localhost の MCP へ要求を送り込む経路を塞ぎます。<code>Origin</code> ヘッダ付きの要求は既定で拒否（403）、<code>Host</code> はポート番号まで照合（DNS rebinding 対策）、POST は <code>application/json</code> 以外を拒否。127.0.0.1 以外で待ち受けるには Bearer 認証が必須です。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d3.h">承認省略は専用トークンだけ、High は必ずキューへ</h4><p data-i18n="v1.d3.p">エージェント名を名乗るだけでも、共有の Bearer トークンでも、承認省略は使えません。効くのは、そのエージェント専用のトークン（発行時に一度だけ表示し、保存するのはハッシュだけ）で MCP を呼んだときだけです。承認省略には期限（承認画面から付けたときは 8 時間）、上限のリスク（Low か Medium）、対象の接続先を持たせられ、<strong>High リスクは常に承認キュー</strong>に入ります。既定では、<code>sudo</code> を含むコマンド、本番タグ（<code>prod</code> など）の接続先、Low 以外のコマンドも承認が必要です。</p></div></li>
-        <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d11.h">リスク判定は許可リスト方式</h4><p data-i18n="v1.d11.p">Low になるのは、許可リストにある読み取り専用のコマンドを素の引数で呼んだときだけです。クォート、エスケープ、変数の展開、リダイレクト、制御文字や見えない文字、インタプリタに渡すコードなど、読み切れない書き方は High にします。<code>;</code>・<code>&amp;&amp;</code>・<code>|</code> でつないだコマンドは1つずつ判定し、いちばん高いリスクを採ります。許可リストにも危険なコマンドの一覧にも無いものは Medium です。</p></div></li>
+        <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d11.h">リスク判定は許可リスト方式</h4><p data-i18n="v1.d11.p">Low になるのは、許可リストにある読み取り専用のコマンドを、素の引数か単一引用符で囲んだ引数で呼んだときだけです。エスケープ、変数の展開、リダイレクト、制御文字や見えない文字、インタプリタに渡すコードなど、読み切れない書き方は High にします。<code>env</code>・<code>nice</code>・<code>setsid</code> などの前置きや、引用符の中・オプションの値に隠した命令も、中身で判定します。別のプログラムを起動するオプション（<code>ssh -o ProxyCommand</code>、<code>git -c core.pager</code>、<code>man --pager</code> など）と、引用符の中に <code>|</code>・<code>;</code>・<code>&amp;</code> などを含む一部の引数（例：<code>jq '.a | .b'</code>）は High です。<code>;</code>・<code>&amp;&amp;</code>・<code>|</code> でつないだコマンドは1つずつ判定し、いちばん高いリスクを採ります。許可リストにも危険なコマンドの一覧にも無いものは Medium です。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d10.h">ホスト鍵の検証（TOFU）</h4><p data-i18n="v1.d10.p">初めて接続するホストの鍵は、人が画面から接続テストをしたときに ssh-gete 専用の known_hosts（0600）へ記録し、指紋を表示します。エージェント（MCP）からは、記録の無いホストに接続しません。鍵が記録と違えば、どの経路でも接続を拒否します。厳格モードでは <code>~/.ssh/known_hosts</code> も信頼し、新しい鍵は記録しません。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d12.h">実行先が変わったら承認を止める</h4><p data-i18n="v1.d12.p">要求のあとで接続先の user@host:port が変わっていたら、承認しても実行しません。エージェントには、もう一度要求してもらいます。どの承認の経路でも同じです。</p></div></li>
         <li><span class="num">✓</span><div class="ft"><h4 data-i18n="v1.d2.h">承認しても、実行は1回だけ</h4><p data-i18n="v1.d2.p">承認・拒否は DB の compare-and-swap で状態を進めます。ボタンの二重クリックや「承認」と「拒否」が競合しても、実行は1回だけ。実行中にアプリが終了した要求は、次の起動時に「中断」として記録され、もう一度承認することはできません。</p></div></li>
@@ -495,10 +505,10 @@
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.8-3.5.8-.7 0-1.8-.8-3-.8-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.2 0 2-1.1 2.8-2.2.9-1.3 1.2-2.5 1.3-2.6-.1 0-2.5-1-2.5-3.8zM14.2 5.9c.6-.8 1-1.9.9-3-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-.9 2.9 1 .1 2-.5 2.7-1.3z"/></svg>
             macOS
           </div>
-          <div class="meta" data-i18n="dl.mac.meta">v1.03 · Apple Silicon &amp; Intel · .app (zip)</div>
-          <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-mac-universal-v1.03.zip">
+          <div class="meta" data-i18n="dl.mac.meta">v1.04 · Apple Silicon &amp; Intel · .app (zip)</div>
+          <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-mac-universal-v1.04.zip">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>
-            <span data-i18n="dl.mac.btn">v1.03 をダウンロード</span>
+            <span data-i18n="dl.mac.btn">v1.04 をダウンロード</span>
           </a>
         </div>
         <div class="dl-card">
@@ -506,13 +516,13 @@
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5l7.5-1v7.3H3V5.5zm0 13l7.5 1v-7.2H3v6.2zM11.3 4.4L21 3v8.8h-9.7V4.4zm0 15.2L21 21v-8.7h-9.7v7.3z"/></svg>
             Windows
           </div>
-          <div class="meta" data-i18n="dl.win.meta">v1.03 · x64 / ARM64 · .exe (zip)</div>
+          <div class="meta" data-i18n="dl.win.meta">v1.04 · x64 / ARM64 · .exe (zip)</div>
           <div class="dl-links">
-            <a class="dlbtn" id="win-btn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-win-x64-v1.03.zip">
+            <a class="dlbtn" id="win-btn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-win-x64-v1.04.zip">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>
               <span data-i18n="dl.win.x64">x64 をダウンロード</span>
             </a>
-            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-win-arm64-v1.03.zip">
+            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-win-arm64-v1.04.zip">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>
               <span data-i18n="dl.win.arm64">ARM64 をダウンロード</span>
             </a>
@@ -525,22 +535,23 @@
           </div>
           <div class="meta" data-i18n="dl.hl.meta">GUI なし · ブラウザの Web 管理画面で操作 · Linux は tar.gz（systemd の unit 付き）、macOS / Windows は zip</div>
           <div class="dl-links">
-            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-linux-x64-headless-v1.03.tar.gz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>Linux x64</a>
-            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-linux-arm64-headless-v1.03.tar.gz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>Linux arm64</a>
-            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-mac-arm64-headless-v1.03.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>macOS Apple Silicon</a>
-            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-mac-x64-headless-v1.03.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>macOS Intel</a>
-            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-win-x64-headless-v1.03.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>Windows x64</a>
-            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/ssh-gate-win-arm64-headless-v1.03.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>Windows ARM64</a>
+            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-linux-x64-headless-v1.04.tar.gz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>Linux x64</a>
+            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-linux-arm64-headless-v1.04.tar.gz"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>Linux arm64</a>
+            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-mac-arm64-headless-v1.04.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>macOS Apple Silicon</a>
+            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-mac-x64-headless-v1.04.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>macOS Intel</a>
+            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-win-x64-headless-v1.04.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>Windows x64</a>
+            <a class="dlbtn" href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/ssh-gate-win-arm64-headless-v1.04.zip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M5 21h14"/></svg>Windows ARM64</a>
           </div>
         </div>
       </div>
       <p class="dl-extra">
-        <a href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.03/SHA256SUMS.txt" data-i18n="dl.sums">SHA256SUMS.txt</a>
+        <a href="https://github.com/yoshiyakato/ssh-gate-oss/releases/download/v1.04/SHA256SUMS.txt" data-i18n="dl.sums">SHA256SUMS.txt</a>
         <span class="sep">·</span>
         <a href="https://github.com/yoshiyakato/ssh-gate-oss/releases" target="_blank" rel="noopener" data-i18n="dl.all">すべてのリリース</a>
       </p>
       <div class="dl-note" data-i18n="dl.note">
-        配布中のバージョンは <strong>v1.03</strong> です。ボタンは GitHub Releases の v1.03 のファイルを直接ダウンロードします。各ファイルは、リリースに添付の <code>SHA256SUMS.txt</code> で照合できます（<code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>）。<br />
+        配布中のバージョンは <strong>v1.04</strong> です。ボタンは GitHub Releases の v1.04 のファイルを直接ダウンロードします。各ファイルは、リリースに添付の <code>SHA256SUMS.txt</code> で照合できます（<code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>）。<br />
+        <strong>v1.04 では DB の版が上がります。</strong>一度 1.04 で開くと、1.03 以前では開けません。1.04 は初めて開くときに元の DB の控え（<code>.bak-v5</code>）を同じ場所に残しますが、更新の前にもバックアップを取ってください。<br />
         初回起動の注意（macOS）：未署名アプリのため、初回は <code>.app</code> を右クリック →「開く」で許可してください。headless 版は、展開したあと <code>xattr -d com.apple.quarantine ssh-gete</code> で隔離属性を外してから起動します。<br />
         初回起動の注意（Windows）：未署名のため SmartScreen が出る場合は「詳細情報」→「実行」で起動できます。<br />
         headless 版の使い方（起動、ログイン、TLS、systemd、Docker）は、アーカイブに同梱の <code>headless.md</code>、または GitHub の <a href="https://github.com/yoshiyakato/ssh-gate-oss/blob/main/docs/headless.md" target="_blank" rel="noopener">docs/headless.md</a> を参照。GUI 版も <code>--headless</code> を付けて起動できます。<br />
@@ -652,7 +663,21 @@
 
       "v1.label": "v1 の変更",
       "v1.title": "安全の層を、もう一段厚く。",
-      "v1.note": "v1 で加わった主な変更です。「新機能」は新しくできるようになったこと、「安全」は承認と実行の守りを固めたものです。",
+      "v1.note": "v1 で加わった主な変更です。「v1.04」は最新版で加わったもの、「新機能」は新しくできるようになったこと、「安全」は承認と実行の守りを固めたものです。",
+      "v1.v104.pill": "v1.04",
+      "v1.v104.h": "Android 端末・ファイル・自動通過",
+      "v1.e1.h": "Android 端末（adb）を接続先に",
+      "v1.e1.p": "接続先の種類に「ADB」を足しました。USB や無線でつないだ Android 端末へ、SSH と同じ承認キューを通してコマンドを送れます。編集画面の「検出」で、つながっている端末（シリアル・機種）を一覧から選べます。MCP には <code>adb_devices</code>・<code>adb_install</code>・<code>adb_uninstall</code>・<code>adb_push</code>・<code>adb_pull</code>・<code>adb_screencap</code>・<code>adb_logcat</code>・<code>adb_fetch_artifact</code> を足しました。端末が 2 台以上つながっているときは、シリアルを決めていない接続先からは送らずに止めます。macOS では Homebrew や Android SDK の adb を自動で探します。",
+      "v1.e2.h": "ファイルの受け渡し（SFTP）",
+      "v1.e2.p": "SSH の接続先に <code>put_file</code> / <code>get_file</code> を足しました。必ず承認を通し、承認画面にファイル名・サイズ・向き・SHA-256 を出します。大きさには上限（既定 1024 KB）があり、sha256 を返します。",
+      "v1.e3.h": "承認した後の自動通過",
+      "v1.e3.p": "承認画面で、その接続先の、承認した危険度（Low か Medium）までの命令を 8 時間・24 時間・7 日間 自動で通すよう選べます。High の命令、設定で承認必須にした命令（<code>sudo</code>・本番の印など）、ファイルの受け渡し、adb のインストール・アンインストール・送り込みは、期間中も毎回承認です。シリアルの接続先と、端末を決めていない adb の接続先では選べません。自動で通した分も記録に残り、画面から一覧・取り消しできます。危険度の判定は命令の形から決める目安です。Medium まで通す期間は、判定を外れた命令が人の承認なしに走っても困らない接続先でだけ使ってください。",
+      "v1.e4.h": "承認待ちの期限・件名・通知",
+      "v1.e4.p": "申請ごとに承認待ちの期限を選べます。期限が切れた申請は「期限切れ」で返り、<code>resubmit_request</code> で同じ中身を出し直せます。申請には件名と用途を付けられ、承認画面と一覧に出ます。承認待ちが来たら OS（headless ではブラウザ）の通知と、任意の Webhook で知らせます。<code>get_request_status</code> は待ち行列の何番目か（<code>queue_position</code>）も返します。",
+      "v1.e5.h": "接続先ごとの作業フォルダ・PATH・環境変数",
+      "v1.e5.p": "接続先に作業フォルダ・PATH・環境変数を登録でき、MCP のコマンドと AI セッションに自動で効きます。毎回の <code>cd</code> や PATH の指定が要りません（SSH の接続先だけ）。",
+      "v1.e6.h": "トークンの取り出しを簡単に",
+      "v1.e6.p": "トークンの画面に、そのまま貼れる <code>claude mcp add …</code> の一行と、この端末でトークンを表示するコマンドを出し、写すボタンを付けました。作り直した後も、前のトークンを短い猶予（既定 10 分）の間は使えます。401 の応答には、理由（トークンの違い・失効・ポート違いの可能性）を入れました。",
       "v1.new.pill": "新機能",
       "v1.new.h": "使い方が広がる",
       "v1.n1.h": "<code>--headless</code> と Web 管理画面",
@@ -668,7 +693,7 @@
       "v1.d6.h": "接続先の管理と編集画面",
       "v1.d6.p": "接続先は名前ではなく不変の ID で管理するため、名前を変えても履歴やタブがついてきます。パスワードは保存後に画面へ返しません（空欄のまま保存すれば、保存済みの値を保ちます）。「接続テスト」は保存前の入力でも試せて、保存済みの状態は書き換えません。編集画面には「保存済み／未保存の変更あり」を表示し、未保存のまま移ろうとすると確認します。",
       "v1.d8.h": "MCP：結果の取得・再送・終了コード",
-      "v1.d8.p": "<code>get_request_status</code> で、承認キューに入った要求の状態と結果を取得できます（<code>wait_seconds</code> で最大 45 秒待てます。推奨 30〜45 秒。終わったかは <code>finished</code> で分かります）。<code>client_request_id</code> を付ければ、24 時間以内の同じ接続先・同じコマンドの再送は新しく実行せず、同じ <code>request_id</code> を返します（中身が違えば <code>idempotency_conflict</code>）。<code>request_id</code> は末尾が欠けても一意な前方一致で引け、<code>get_command_history</code> は <code>client_request_id</code> でも引けます。結果には <code>exit_code</code> が入り、失敗は <code>isError</code> で判定できます。",
+      "v1.d8.p": "<code>get_request_status</code> で、承認キューに入った要求の状態と結果を取得できます（<code>wait_seconds</code> で最大 45 秒待てます。推奨 30〜45 秒。終わったかは <code>finished</code> で分かります）。<code>client_request_id</code> を付ければ、24 時間以内の同じ接続先・同じコマンドの再送は新しく実行せず、同じ <code>request_id</code> を返します（中身が違えば <code>idempotency_conflict</code>）。<code>request_id</code> は末尾が欠けても一意な前方一致で引け、<code>get_command_history</code> は <code>client_request_id</code> でも引けます。結果には <code>exit_code</code> が入ります。0 以外で終わっても <code>isError</code> にはならないので、<code>outcome</code>（<code>completed</code>・<code>gate_failed</code>・<code>aborted</code>・<code>pending</code>・<code>running</code>）と <code>exit_code</code> で見分けます。",
       "v1.safe.pill": "安全",
       "v1.safe.h": "承認と実行の守りを固める",
       "v1.d1.h": "ブラウザ経由の攻撃を遮断",
@@ -676,7 +701,7 @@
       "v1.d3.h": "承認省略は専用トークンだけ、High は必ずキューへ",
       "v1.d3.p": "エージェント名を名乗るだけでも、共有の Bearer トークンでも、承認省略は使えません。効くのは、そのエージェント専用のトークン（発行時に一度だけ表示し、保存するのはハッシュだけ）で MCP を呼んだときだけです。承認省略には期限（承認画面から付けたときは 8 時間）、上限のリスク（Low か Medium）、対象の接続先を持たせられ、<strong>High リスクは常に承認キュー</strong>に入ります。既定では、<code>sudo</code> を含むコマンド、本番タグ（<code>prod</code> など）の接続先、Low 以外のコマンドも承認が必要です。",
       "v1.d11.h": "リスク判定は許可リスト方式",
-      "v1.d11.p": "Low になるのは、許可リストにある読み取り専用のコマンドを素の引数で呼んだときだけです。クォート、エスケープ、変数の展開、リダイレクト、制御文字や見えない文字、インタプリタに渡すコードなど、読み切れない書き方は High にします。<code>;</code>・<code>&amp;&amp;</code>・<code>|</code> でつないだコマンドは1つずつ判定し、いちばん高いリスクを採ります。許可リストにも危険なコマンドの一覧にも無いものは Medium です。",
+      "v1.d11.p": "Low になるのは、許可リストにある読み取り専用のコマンドを、素の引数か単一引用符で囲んだ引数で呼んだときだけです。エスケープ、変数の展開、リダイレクト、制御文字や見えない文字、インタプリタに渡すコードなど、読み切れない書き方は High にします。<code>env</code>・<code>nice</code>・<code>setsid</code> などの前置きや、引用符の中・オプションの値に隠した命令も、中身で判定します。別のプログラムを起動するオプション（<code>ssh -o ProxyCommand</code>、<code>git -c core.pager</code>、<code>man --pager</code> など）と、引用符の中に <code>|</code>・<code>;</code>・<code>&amp;</code> などを含む一部の引数（例：<code>jq '.a | .b'</code>）は High です。<code>;</code>・<code>&amp;&amp;</code>・<code>|</code> でつないだコマンドは1つずつ判定し、いちばん高いリスクを採ります。許可リストにも危険なコマンドの一覧にも無いものは Medium です。",
       "v1.d10.h": "ホスト鍵の検証（TOFU）",
       "v1.d10.p": "初めて接続するホストの鍵は、人が画面から接続テストをしたときに ssh-gete 専用の known_hosts（0600）へ記録し、指紋を表示します。エージェント（MCP）からは、記録の無いホストに接続しません。鍵が記録と違えば、どの経路でも接続を拒否します。厳格モードでは <code>~/.ssh/known_hosts</code> も信頼し、新しい鍵は記録しません。",
       "v1.d12.h": "実行先が変わったら承認を止める",
@@ -720,16 +745,16 @@
       "dl.label": "ダウンロード",
       "dl.title": "単一ファイルで、すぐ使える。",
       "dl.p": "GUI 版は macOS と Windows 向けです。サーバーやコンテナで常駐させるなら、headless 専用ビルド（Linux / macOS / Windows）を使ってください。",
-      "dl.mac.meta": "v1.03 · Apple Silicon &amp; Intel · .app (zip)",
-      "dl.mac.btn": "v1.03 をダウンロード",
-      "dl.win.meta": "v1.03 · x64 / ARM64 · .exe (zip)",
+      "dl.mac.meta": "v1.04 · Apple Silicon &amp; Intel · .app (zip)",
+      "dl.mac.btn": "v1.04 をダウンロード",
+      "dl.win.meta": "v1.04 · x64 / ARM64 · .exe (zip)",
       "dl.win.x64": "x64 をダウンロード",
       "dl.win.arm64": "ARM64 をダウンロード",
       "dl.hl.title": "headless 版",
       "dl.hl.meta": "GUI なし · ブラウザの Web 管理画面で操作 · Linux は tar.gz（systemd の unit 付き）、macOS / Windows は zip",
       "dl.sums": "SHA256SUMS.txt",
       "dl.all": "すべてのリリース",
-      "dl.note": "配布中のバージョンは <strong>v1.03</strong> です。ボタンは GitHub Releases の v1.03 のファイルを直接ダウンロードします。各ファイルは、リリースに添付の <code>SHA256SUMS.txt</code> で照合できます（<code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>）。<br />\n        初回起動の注意（macOS）：未署名アプリのため、初回は <code>.app</code> を右クリック →「開く」で許可してください。headless 版は、展開したあと <code>xattr -d com.apple.quarantine ssh-gete</code> で隔離属性を外してから起動します。<br />\n        初回起動の注意（Windows）：未署名のため SmartScreen が出る場合は「詳細情報」→「実行」で起動できます。<br />\n        headless 版の使い方（起動、ログイン、TLS、systemd、Docker）は、アーカイブに同梱の <code>headless.md</code>、または GitHub の <a href=\"https://github.com/yoshiyakato/ssh-gate-oss/blob/main/docs/headless.md\" target=\"_blank\" rel=\"noopener\">docs/headless.md</a> を参照。GUI 版も <code>--headless</code> を付けて起動できます。<br />\n        ソースからビルド：<code>wails build</code>（Go 1.26 / Node が必要）。詳細は GitHub の README を参照。<br />\n        ライセンスは <strong>MIT</strong>（商用利用・改変・再配布OK）。<br />\n        <strong>無保証（AS IS）</strong>：本ソフトウェアは現状有姿で提供され、明示・黙示を問わず一切の保証はありません。生じた損害について作者・配布者は責任を負いません。<strong>利用は自己責任</strong>でお願いします。",
+      "dl.note": "配布中のバージョンは <strong>v1.04</strong> です。ボタンは GitHub Releases の v1.04 のファイルを直接ダウンロードします。各ファイルは、リリースに添付の <code>SHA256SUMS.txt</code> で照合できます（<code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>）。<br />\n        <strong>v1.04 では DB の版が上がります。</strong>一度 1.04 で開くと、1.03 以前では開けません。1.04 は初めて開くときに元の DB の控え（<code>.bak-v5</code>）を同じ場所に残しますが、更新の前にもバックアップを取ってください。<br />\n        初回起動の注意（macOS）：未署名アプリのため、初回は <code>.app</code> を右クリック →「開く」で許可してください。headless 版は、展開したあと <code>xattr -d com.apple.quarantine ssh-gete</code> で隔離属性を外してから起動します。<br />\n        初回起動の注意（Windows）：未署名のため SmartScreen が出る場合は「詳細情報」→「実行」で起動できます。<br />\n        headless 版の使い方（起動、ログイン、TLS、systemd、Docker）は、アーカイブに同梱の <code>headless.md</code>、または GitHub の <a href=\"https://github.com/yoshiyakato/ssh-gate-oss/blob/main/docs/headless.md\" target=\"_blank\" rel=\"noopener\">docs/headless.md</a> を参照。GUI 版も <code>--headless</code> を付けて起動できます。<br />\n        ソースからビルド：<code>wails build</code>（Go 1.26 / Node が必要）。詳細は GitHub の README を参照。<br />\n        ライセンスは <strong>MIT</strong>（商用利用・改変・再配布OK）。<br />\n        <strong>無保証（AS IS）</strong>：本ソフトウェアは現状有姿で提供され、明示・黙示を問わず一切の保証はありません。生じた損害について作者・配布者は責任を負いません。<strong>利用は自己責任</strong>でお願いします。",
 
       "foot.license": "MIT License",
       "foot.article": "紹介記事",
@@ -817,7 +842,21 @@
 
       "v1.label": "What's new in v1",
       "v1.title": "One more layer of safety.",
-      "v1.note": "The main changes in v1. \"New\" lists what you can now do; \"Safety\" lists what tightens approval and execution.",
+      "v1.note": "The main changes in v1. \"v1.04\" lists what the latest release adds; \"New\" lists what you can now do; \"Safety\" lists what tightens approval and execution.",
+      "v1.v104.pill": "v1.04",
+      "v1.v104.h": "Android devices, files, auto-approval",
+      "v1.e1.h": "Android devices (adb) as hosts",
+      "v1.e1.p": "A new host type, \"ADB\", sends commands to Android devices connected over USB or wireless adb, through the same approval queue as SSH. The \"Detect\" button on the edit screen lists connected devices (serial and model) to pick from. New MCP tools: <code>adb_devices</code>, <code>adb_install</code>, <code>adb_uninstall</code>, <code>adb_push</code>, <code>adb_pull</code>, <code>adb_screencap</code>, <code>adb_logcat</code>, and <code>adb_fetch_artifact</code>. When two or more devices are connected, a host without a fixed serial stops instead of sending. On macOS, adb from Homebrew or the Android SDK is found automatically.",
+      "v1.e2.h": "File transfer (SFTP)",
+      "v1.e2.p": "SSH hosts get <code>put_file</code> / <code>get_file</code>. Every transfer goes through approval, and the approval screen shows the file name, size, direction, and SHA-256. Transfers have a size limit (1024 KB by default), and the sha256 is returned.",
+      "v1.e3.h": "Auto-approval after you approve",
+      "v1.e3.p": "From the approval screen you can let commands on that host up to the risk you approved (Low or Medium) pass automatically for 8 hours, 24 hours, or 7 days. High-risk commands, commands you configured to always need approval (<code>sudo</code>, production tags, and so on), file transfers, and adb install, uninstall, and push still ask every time. The window cannot be set on serial hosts or on adb hosts without a fixed device. Auto-approved commands are logged, and windows can be listed and revoked on screen. The risk check is a rough guide based on the shape of the command: use a Medium window only on hosts where an unrecognised command running without human approval is acceptable.",
+      "v1.e4.h": "Pending requests: expiry, titles, notifications",
+      "v1.e4.p": "Each request can set how long it waits for approval. An expired request comes back as \"expired\", and <code>resubmit_request</code> submits the same content again. Requests can carry a title and purpose, shown on the approval screen and in the list. New pending requests trigger an OS notification (a browser notification in headless) and an optional Webhook. <code>get_request_status</code> also returns the position in the queue (<code>queue_position</code>).",
+      "v1.e5.h": "Per-host working directory, PATH, and environment",
+      "v1.e5.p": "A host can store a working directory, PATH, and environment variables, applied automatically to MCP commands and AI sessions, so there is no need to <code>cd</code> or set PATH every time (SSH hosts only).",
+      "v1.e6.h": "Easier token setup",
+      "v1.e6.p": "The token screen shows a ready-to-paste <code>claude mcp add …</code> line and the command that prints the token on this machine, with a copy button. After re-issuing, the old token keeps working for a short grace period (10 minutes by default). 401 responses now include the reason (wrong token, expired, or possibly the wrong port).",
       "v1.new.pill": "New",
       "v1.new.h": "More ways to use it",
       "v1.n1.h": "<code>--headless</code> and the web admin screen",
@@ -833,7 +872,7 @@
       "v1.d6.h": "Host management and the edit screen",
       "v1.d6.p": "Hosts are tracked by an immutable ID rather than by name, so history and tabs follow a rename. Passwords are never sent back to the screen after saving (saving with the field left blank keeps the stored value). \"Test connection\" works on unsaved input and does not overwrite the saved state. The edit screen shows \"Saved / Unsaved changes\" and asks before you leave with unsaved changes.",
       "v1.d8.h": "MCP: fetching results, retries, exit codes",
-      "v1.d8.p": "<code>get_request_status</code> returns the state and result of a request in the approval queue (<code>wait_seconds</code> waits up to 45 seconds; 30-45 is recommended, and <code>finished</code> tells you when it is done). With a <code>client_request_id</code>, a retry of the same command on the same host within 24 hours does not run again and returns the same <code>request_id</code> (a different command is an <code>idempotency_conflict</code>). A <code>request_id</code> with its tail cut off is still found by a unique prefix, and <code>get_command_history</code> can look requests up by <code>client_request_id</code>. Results include <code>exit_code</code>, and failures can be detected with <code>isError</code>.",
+      "v1.d8.p": "<code>get_request_status</code> returns the state and result of a request in the approval queue (<code>wait_seconds</code> waits up to 45 seconds; 30-45 is recommended, and <code>finished</code> tells you when it is done). With a <code>client_request_id</code>, a retry of the same command on the same host within 24 hours does not run again and returns the same <code>request_id</code> (a different command is an <code>idempotency_conflict</code>). A <code>request_id</code> with its tail cut off is still found by a unique prefix, and <code>get_command_history</code> can look requests up by <code>client_request_id</code>. Results include <code>exit_code</code>. A non-zero exit is not an <code>isError</code>; tell results apart by <code>outcome</code> (<code>completed</code>, <code>gate_failed</code>, <code>aborted</code>, <code>pending</code>, <code>running</code>) and <code>exit_code</code>.",
       "v1.safe.pill": "Safety",
       "v1.safe.h": "Tighter approval and execution",
       "v1.d1.h": "Blocking attacks through the browser",
@@ -841,7 +880,7 @@
       "v1.d3.h": "Approval-skip needs the agent's own token; High always queues",
       "v1.d3.p": "Neither declaring an agent name nor the shared Bearer token unlocks approval-skip. It works only when the agent calls MCP with its own agent token (shown once when issued; only its hash is stored). A grant carries an expiry (8 hours when given from the approval screen), a maximum risk (Low or Medium), and the hosts it covers, and <strong>High-risk commands always go to the approval queue</strong>. By default, commands containing <code>sudo</code>, hosts with a production tag (such as <code>prod</code>), and any command that is not Low risk also require approval.",
       "v1.d11.h": "Allow-list risk classification",
-      "v1.d11.p": "A command is Low only when it is an allow-listed read-only command called with plain arguments. Anything the classifier cannot read with certainty — quoting, escapes, expansions, redirections, control or invisible characters, code handed to an interpreter — is High. Commands chained with <code>;</code>, <code>&amp;&amp;</code>, or <code>|</code> are classified one by one, and the highest risk wins. Commands that are neither allow-listed nor recognized as destructive are Medium.",
+      "v1.d11.p": "A command is Low only when it is an allow-listed read-only command called with plain or single-quoted arguments. Anything the classifier cannot read with certainty — escapes, expansions, redirections, control or invisible characters, code handed to an interpreter — is High. Commands hidden behind prefixes such as <code>env</code>, <code>nice</code>, or <code>setsid</code>, inside quotes, or in option values are judged by what they contain. Options that launch another program (<code>ssh -o ProxyCommand</code>, <code>git -c core.pager</code>, <code>man --pager</code>, and so on) and some quoted arguments containing <code>|</code>, <code>;</code>, <code>&amp;</code> and the like (for example <code>jq '.a | .b'</code>) are High. Commands chained with <code>;</code>, <code>&amp;&amp;</code>, or <code>|</code> are classified one by one, and the highest risk wins. Commands that are neither allow-listed nor recognized as destructive are Medium.",
       "v1.d10.h": "Host key verification (TOFU)",
       "v1.d10.p": "The key of a new host is recorded in ssh-gete's own known_hosts file (mode 0600) when a human runs a connection test from the screen, and its fingerprint is shown. Agents (MCP) never connect to a host with no recorded key. If a key does not match the record, the connection is refused on every path. In strict mode, <code>~/.ssh/known_hosts</code> is trusted as well and new keys are never recorded.",
       "v1.d12.h": "Approval stops if the target changed",
@@ -885,16 +924,16 @@
       "dl.label": "Download",
       "dl.title": "A single file, ready to use right away.",
       "dl.p": "The GUI version is for macOS and Windows. To run it as a service on a server or in a container, use a headless-only build (Linux / macOS / Windows).",
-      "dl.mac.meta": "v1.03 · Apple Silicon &amp; Intel · .app (zip)",
-      "dl.mac.btn": "Download v1.03",
-      "dl.win.meta": "v1.03 · x64 / ARM64 · .exe (zip)",
+      "dl.mac.meta": "v1.04 · Apple Silicon &amp; Intel · .app (zip)",
+      "dl.mac.btn": "Download v1.04",
+      "dl.win.meta": "v1.04 · x64 / ARM64 · .exe (zip)",
       "dl.win.x64": "Download x64",
       "dl.win.arm64": "Download ARM64",
       "dl.hl.title": "Headless",
       "dl.hl.meta": "No GUI · operated from the web admin screen in a browser · tar.gz for Linux (with a systemd unit), zip for macOS / Windows",
       "dl.sums": "SHA256SUMS.txt",
       "dl.all": "All releases",
-      "dl.note": "The version currently distributed is <strong>v1.03</strong>. The buttons download the v1.03 files on GitHub Releases directly. Each file can be checked against the <code>SHA256SUMS.txt</code> attached to the release (<code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>).<br />\n        First-launch note (macOS): Since the app is unsigned, on first launch right-click the <code>.app</code> → \"Open\" to allow it. For the headless build, after extracting, remove the quarantine attribute with <code>xattr -d com.apple.quarantine ssh-gete</code> before starting it.<br />\n        First-launch note (Windows): Since it is unsigned, if SmartScreen appears, click \"More info\" → \"Run anyway\" to start it.<br />\n        For how to use the headless build (startup, login, TLS, systemd, Docker), see <code>headless.md</code> in the archive or <a href=\"https://github.com/yoshiyakato/ssh-gate-oss/blob/main/docs/headless.md\" target=\"_blank\" rel=\"noopener\">docs/headless.md</a> on GitHub. The GUI version can also be started with <code>--headless</code>.<br />\n        Build from source: <code>wails build</code> (requires Go 1.26 / Node). See the README on GitHub for details.<br />\n        Licensed under <strong>MIT</strong> (commercial use, modification, and redistribution OK).<br />\n        <strong>No warranty (AS IS)</strong>: This software is provided as-is, without warranty of any kind, express or implied. The authors and distributors are not liable for any damage that may arise. <strong>Use is at your own risk.</strong>",
+      "dl.note": "The version currently distributed is <strong>v1.04</strong>. The buttons download the v1.04 files on GitHub Releases directly. Each file can be checked against the <code>SHA256SUMS.txt</code> attached to the release (<code>shasum -a 256 -c SHA256SUMS.txt --ignore-missing</code>).<br />\n        <strong>v1.04 upgrades the database.</strong> Once opened by 1.04, it can no longer be opened by 1.03 or earlier. The first time, 1.04 leaves a copy of the old database (<code>.bak-v5</code>) next to it, but back it up yourself before upgrading as well.<br />\n        First-launch note (macOS): Since the app is unsigned, on first launch right-click the <code>.app</code> → \"Open\" to allow it. For the headless build, after extracting, remove the quarantine attribute with <code>xattr -d com.apple.quarantine ssh-gete</code> before starting it.<br />\n        First-launch note (Windows): Since it is unsigned, if SmartScreen appears, click \"More info\" → \"Run anyway\" to start it.<br />\n        For how to use the headless build (startup, login, TLS, systemd, Docker), see <code>headless.md</code> in the archive or <a href=\"https://github.com/yoshiyakato/ssh-gate-oss/blob/main/docs/headless.md\" target=\"_blank\" rel=\"noopener\">docs/headless.md</a> on GitHub. The GUI version can also be started with <code>--headless</code>.<br />\n        Build from source: <code>wails build</code> (requires Go 1.26 / Node). See the README on GitHub for details.<br />\n        Licensed under <strong>MIT</strong> (commercial use, modification, and redistribution OK).<br />\n        <strong>No warranty (AS IS)</strong>: This software is provided as-is, without warranty of any kind, express or implied. The authors and distributors are not liable for any damage that may arise. <strong>Use is at your own risk.</strong>",
 
       "foot.license": "MIT License",
       "foot.article": "Article",
