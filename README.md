@@ -102,10 +102,14 @@ claude mcp add --transport http ssh-gete http://<この端末のIP>:<port>/mcp -
 | `request_command_execution` | 同上 |
 | `get_request_status` | 要求の状態と結果を取得。`wait_seconds` で終わるまで待てる。承認待ちなら `queue_position` / `queue_length` も返す。期限切れは `state=expired`・`expired=true` |
 | `resubmit_request` | 期限切れなどの要求を、同じ中身の新しい要求として出し直す（新旧の `request_id` を返す） |
-| `get_command_history` | 承認キューと履歴を取得 |
+| `get_command_history` | 承認キューと履歴を取得（`client_request_id` で絞り込める） |
 | `put_file` / `get_file` | SFTP でファイルを書き込む / 読み取る（必ず承認キュー経由。承認画面にファイル名・サイズ・方向・SHA-256 を表示。上限は「ファイル転送の上限（KB）」、既定 1024 KB。上書きは `overwrite=true` のときだけ） |
 
 `get_request_status` の `wait_seconds` は **30〜45 秒を推奨**します（最大 45。多くの MCP クライアントは 1 回の呼び出しを約 60 秒で打ち切るため）。範囲外の値は拒否せず 0〜45 に丸め、結果の `wait.clamped` / `wait.applied_seconds` で知らせます。終わったかどうかは各要求の `finished`（`true` なら終端状態で、これ以上変わらない）か `all_finished` で判定し、`false` の間は同じ呼び出しを繰り返してください。終端状態の一覧は結果の `final_states` に入ります。
+
+`get_request_status` の `request_id` は、末尾が欠けていても一意に決まる前方一致（`REQ-<13桁の時刻>-` を含む）なら引けます（`resolved_from` に元の値。複数当たると `ambiguous_request_id`）。見つからないときは `not_found` に理由の候補（`hint`）が付きます。エージェント用トークンでは、別のトークンで作った要求は見えません。
+
+`execute_command` の `client_request_id` は 24 時間有効な冪等キーです。同じ接続先・同じコマンドの再送は既存の要求を `deduplicated: true` で返し、接続先かコマンドが違うと `idempotency_conflict` になります。GUI 版・headless 版とも同じです。
 
 `execute_command` には任意で `title`（件名・1行・120 文字まで）と `purpose`（用途・1000 文字まで）を付けられます。承認する人は REQ- の ID ではなく件名で要求を見分けられ、通知にも件名が出ます。
 

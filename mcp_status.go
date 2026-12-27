@@ -192,7 +192,7 @@ func (a *App) lookupViews(caller mcpCaller, entries []requestLookup, includeOutp
 		// Another agent's AI session line looks like an unknown ID: its
 		// output and session ID belong to its owner alone.
 		if !entry.Found || !a.mayReadRequest(caller, entry.Request) {
-			views = append(views, map[string]any{"request_id": entry.ID, "error_kind": "not_found", "message": "request not found"})
+			views = append(views, notFoundView(entry.ID))
 			continue
 		}
 		view := requestView(entry.Request, includeOutput)
@@ -241,6 +241,9 @@ func (a *App) commandHistory(f historyFilter) ([]CommandRequest, error) {
 			continue
 		}
 		if f.RequestedBy != "" && req.RequestedBy != f.RequestedBy {
+			continue
+		}
+		if f.ClientRequestID != "" && req.ClientRequestID != f.ClientRequestID {
 			continue
 		}
 		if f.HideSessionLines && req.RequestedBy != f.SessionViewer && a.isAISessionLineLocked(req) {

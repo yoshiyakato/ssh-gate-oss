@@ -119,11 +119,12 @@ type requestStatusArgs struct {
 }
 
 type historyArgs struct {
-	Host      string `json:"host"`
-	State     string `json:"state"`
-	AgentName string `json:"agent_name"`
-	Limit     int    `json:"limit"`
-	AllAgents bool   `json:"all_agents"`
+	Host            string `json:"host"`
+	ClientRequestID string `json:"client_request_id"`
+	State           string `json:"state"`
+	AgentName       string `json:"agent_name"`
+	Limit           int    `json:"limit"`
+	AllAgents       bool   `json:"all_agents"`
 }
 
 func (a *App) handleMCP(w http.ResponseWriter, r *http.Request, settings MCPSettings, token string) {
@@ -560,6 +561,13 @@ func (a *App) executeCommandToolAs(ctx context.Context, caller mcpCaller, args e
 		if a.isAISessionLine(existing) {
 			return toolError("idempotency_conflict", "client_request_id was already used for an AI session line; use a different value", nil), nil
 		}
+		// A key reused for a different command or host is a mistake, not a
+		// retry (u09): answering with the old request would hide that the
+		// new command never ran.
+		if !a.sameRequestContent(existing, args) {
+			return toolError("idempotency_conflict", "client_request_id was already used for a different command or host within 24 hours; use a new value for a new command",
+				map[string]any{"existing_request_id": existing.ID, "existing_connection": existing.Host, "existing_command": existing.Command}), nil
+		}
 		out := a.withQueuePosition(executeView(existing), existing)
 		out["deduplicated"] = true
 		// Same isError rule as the original answer (runBypassedCommand).
@@ -771,23 +779,41 @@ func (a *App) requestStatusTool(ctx context.Context, caller mcpCaller, args requ
 	}
 	includeOutput := args.IncludeOutput == nil || *args.IncludeOutput
 	wait := time.Duration(applied) * time.Second
+	// Each ID is first resolved (u09): an exact ID, or a unique prefix of
+	// one the caller may read. preset holds the answers decided here.
+	//
 	// An agent token may only read its own agent's requests (N12): another
 	// agent's request answers not_found, exactly as an unknown ID would (so
 	// it also ends a long-poll at once). The shared token and an
 	// unauthenticated loopback client keep seeing every request.
-	ids := args.RequestIDs
-	foreign := map[string]bool{}
-	if caller.Agent != "" {
-		ids = nil
-		for _, id := range args.RequestIDs {
-			if owner, ok := a.requestOwner(id); ok && owner != caller.Agent {
-				foreign[id] = true
+	ids := make([]string, len(args.RequestIDs))
+	preset := map[int]map[string]any{}
+	resolvedFrom := map[int]string{}
+	for i, raw := range args.RequestIDs {
+		given := strings.TrimSpace(raw)
+		full, view := a.resolveRequestID(caller, given)
+		if view != nil {
+			preset[i] = view
+			continue
+		}
+		if caller.Agent != "" {
+			if owner, ok := a.requestOwner(full); ok && owner != caller.Agent {
+				preset[i] = notFoundView(given)
 				continue
 			}
-			ids = append(ids, id)
 		}
-		if len(foreign) > 0 {
-			wait = 0
+		ids[i] = full
+		if full != given {
+			resolvedFrom[i] = given
+		}
+	}
+	if len(preset) > 0 {
+		wait = 0
+	}
+	lookup := make([]string, 0, len(ids))
+	for i, id := range ids {
+		if preset[i] == nil {
+			lookup = append(lookup, id)
 		}
 	}
 	// A listener stop answers a long-poll with the current state instead of
@@ -801,22 +827,23 @@ func (a *App) requestStatusTool(ctx context.Context, caller mcpCaller, args requ
 		defer a.mcpRuntime.releaseWaiter()
 	}
 	var views []map[string]any
-	if len(ids) > 0 {
-		views = a.requestStatus(ctx, caller, ids, wait, includeOutput)
+	if len(lookup) > 0 {
+		views = a.requestStatus(ctx, caller, lookup, wait, includeOutput)
 	}
-	if len(foreign) == 0 {
-		return toolResult(statusResult(views, waitInfo), false), nil
-	}
-	// Put the not_found entries back in the order the agent asked.
+	// Put the answers back in the order the agent asked.
 	out := make([]map[string]any, 0, len(args.RequestIDs))
 	next := 0
-	for _, id := range args.RequestIDs {
-		if foreign[id] {
-			out = append(out, map[string]any{"request_id": id, "error_kind": "not_found", "message": "request not found"})
+	for i := range args.RequestIDs {
+		if view := preset[i]; view != nil {
+			out = append(out, view)
 			continue
 		}
-		out = append(out, views[next])
+		view := views[next]
 		next++
+		if given, ok := resolvedFrom[i]; ok && view["error_kind"] != "not_found" {
+			view["resolved_from"] = given
+		}
+		out = append(out, view)
 	}
 	return toolResult(statusResult(out, waitInfo), false), nil
 }
@@ -998,6 +1025,10 @@ func (a *App) commandHistoryTool(caller mcpCaller, args historyArgs) (any, *rpcE
 	if args.State != "" && !slices.Contains(requestStates, args.State) {
 		return nil, invalidParams("unknown state: " + args.State)
 	}
+	args.ClientRequestID = strings.TrimSpace(args.ClientRequestID)
+	if len(args.ClientRequestID) > maxClientRequestIDLen {
+		return nil, invalidParams(fmt.Sprintf("client_request_id must be at most %d bytes", maxClientRequestIDLen))
+	}
 	agent, warning := resolveTokenAgentName(caller, args.AgentName)
 	if warning != "" {
 		result, rpcErr := a.commandHistoryToolAs(caller, args, limit, agent)
@@ -1018,7 +1049,8 @@ func (a *App) commandHistoryToolAs(caller mcpCaller, args historyArgs, limit int
 
 	// AI session lines of other agents stay hidden even with all_agents
 	// (REQ-016 isolation: only the owner's token sees them).
-	filter := historyFilter{HostName: strings.TrimSpace(args.Host), State: args.State, RequestedBy: agent, Limit: limit,
+	filter := historyFilter{HostName: strings.TrimSpace(args.Host), State: args.State, RequestedBy: agent,
+		ClientRequestID: args.ClientRequestID, Limit: limit,
 		HideSessionLines: true, SessionViewer: caller.Agent}
 	if filter.HostName != "" {
 		if conn, _, ok := a.resolveConnection(filter.HostName); ok {
@@ -1149,14 +1181,21 @@ func mcpTools() []map[string]any {
 		"transfer":           map[string]any{"type": "object", "description": "put_file / get_file の要求なら転送の内容: direction（put / get）・path・size・sha256・overwrite"},
 		"content_base64":     str("get_file の結果（base64）。get_request_status で include_output のとき、終了後に返します"),
 		"content_available":  boolean("get_file の内容をまだ保持しているか"),
+		"hint":               str("not_found のとき、見つからない理由の候補（末尾欠けの ID・別のトークンで作った要求など）"),
+		"resolved_from":      str("前方一致で引いたとき、指定された元の request_id（request_id は解決後の完全な ID）"),
+		"candidate_request_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": maxCandidates,
+			"description": "error_kind=ambiguous_request_id のとき、前方一致した request_id の候補"},
 	}
 	executeProps := map[string]any{
-		"requires_approval": boolean("人間の承認が必要か"),
-		"auto_executed":     boolean("承認省略または接続先の自動通過で即時実行されたか"),
-		"auto_approval_id":  str("接続先の自動通過で実行したとき、その自動通過の ID（AUTO-…）"),
-		"deduplicated":      boolean("同じ client_request_id の既存要求を返したか"),
-		"next_action":       str("次に呼ぶべき操作"),
-		"notice":            str("補足（承認省略が無効化された理由など）"),
+		"requires_approval":   boolean("人間の承認が必要か"),
+		"auto_executed":       boolean("承認省略または接続先の自動通過で即時実行されたか"),
+		"auto_approval_id":    str("接続先の自動通過で実行したとき、その自動通過の ID（AUTO-…）"),
+		"deduplicated":        boolean("同じ client_request_id・同じ中身（接続先とコマンド）の既存要求を返したか"),
+		"existing_request_id": str("error_kind=idempotency_conflict のとき、その client_request_id を先に使った要求の request_id"),
+		"existing_connection": str("error_kind=idempotency_conflict のとき、先の要求の接続先"),
+		"existing_command":    str("error_kind=idempotency_conflict のとき、先の要求のコマンド"),
+		"next_action":         str("次に呼ぶべき操作"),
+		"notice":              str("補足（承認省略が無効化された理由など）"),
 	}
 	for k, v := range requestProps {
 		executeProps[k] = v
@@ -1195,7 +1234,7 @@ func mcpTools() []map[string]any {
 			"reason":            str("実行理由（承認者に表示されます）"),
 			"agent_name":        str("要求元エージェント名。例: claude-desktop, codex-local（エージェント用トークンで認証した場合は省略可。トークンの名前と違う値を渡すとトークン側の名前に置き換えて warning を返し、その要求は承認省略せず承認キューへ入れます）"),
 			"requested_by":      str("非推奨: agent_name の旧名"),
-			"client_request_id": map[string]any{"type": "string", "maxLength": maxClientRequestIDLen, "description": "冪等キー。同じ agent_name と値での再送は新規実行せず既存の request_id を返します（24時間。承認待ちの間はそれを過ぎても）"},
+			"client_request_id": map[string]any{"type": "string", "maxLength": maxClientRequestIDLen, "description": "冪等キー。24時間以内に同じ agent_name と値で、同じ接続先・同じコマンドを再送すると新規実行せず既存の要求を deduplicated=true で返します（承認待ちの間は 24 時間を過ぎても）。接続先かコマンドが違うと idempotency_conflict（existing_request_id 付き）になります。request_id を見失ったら get_command_history の client_request_id で引けます"},
 			"force_queue":       boolean("承認省略が許可されていても承認キューに入れる"),
 			"redact": map[string]any{"type": "array", "maxItems": maxRedactPatterns, "items": map[string]any{"type": "string", "maxLength": maxRedactPatternLen},
 				"description": "出力の伏せ字にする正規表現（RE2）。stdout と stderr の一致した所を [REDACTED] に置き換えてから保存・返却します（承認者の画面とデータベースにも伏せ字で残ります）。キャプチャグループがあれば 1 番目のグループだけを伏せます（例: \"token=(\\S+)\"）。空文字列に一致する式は使えません"},
@@ -1257,12 +1296,12 @@ func mcpTools() []map[string]any {
 		{
 			"name":        "get_request_status",
 			"title":       "要求の状態を取得",
-			"description": "request_id の状態と結果を返します。エージェント用トークンで認証した場合、ほかのエージェントの要求は not_found になります。wait_seconds を指定すると、いずれかの要求が終端状態になるかその秒数が経つまで待ってから返します。wait_seconds は 30〜45 秒を推奨します（多くの MCP クライアントは約 60 秒で呼び出しを打ち切るため）。最大 45 秒で、範囲外の値は拒否せず 0〜45 に丸め、wait.clamped と wait.applied_seconds で知らせます。終わったかどうかは各要求の finished（true なら終端状態）か all_finished で判定してください。終端状態は " + strings.Join(finalRequestStates, " / ") + " です。finished が false の間は同じ呼び出しを繰り返します。承認待ちの要求には expires_at と expires_in_seconds が付きます。期限を過ぎた要求は state=expired・expired=true で返り、resubmit_request で出し直せます。結果は outcome で判断してください: completed（実行済み。終了コードは exit_code で、非ゼロでも completed）/ gate_failed（拒否・期限切れ・接続不可・認証失敗など。理由は gate_reason）/ aborted（タイムアウト・中断）。state は互換のため従来の値（非ゼロ終了は failed）のままです。state=pending は人の承認待ち、running / auto_running は実行中です。pending の要求には queue_position（承認待ちの中で古い順に何番目か、1 が先頭）と queue_length を付けます。",
+			"description": "request_id の状態と結果を返します。request_id は完全な ID のほか、一意に決まる前方一致（REQ-<13桁の時刻>- を含む）でも引けます（引けたら resolved_from に元の値が入ります。複数当たると ambiguous_request_id と candidate_request_ids）。エージェント用トークンで認証した場合、ほかのエージェント（別のトークン）の要求は not_found になります。not_found には hint が付きます。wait_seconds を指定すると、いずれかの要求が終端状態になるかその秒数が経つまで待ってから返します。wait_seconds は 30〜45 秒を推奨します（多くの MCP クライアントは約 60 秒で呼び出しを打ち切るため）。最大 45 秒で、範囲外の値は拒否せず 0〜45 に丸め、wait.clamped と wait.applied_seconds で知らせます。終わったかどうかは各要求の finished（true なら終端状態）か all_finished で判定してください。終端状態は " + strings.Join(finalRequestStates, " / ") + " です。finished が false の間は同じ呼び出しを繰り返します。承認待ちの要求には expires_at と expires_in_seconds が付きます。期限を過ぎた要求は state=expired・expired=true で返り、resubmit_request で出し直せます。結果は outcome で判断してください: completed（実行済み。終了コードは exit_code で、非ゼロでも completed）/ gate_failed（拒否・期限切れ・接続不可・認証失敗など。理由は gate_reason）/ aborted（タイムアウト・中断）。state は互換のため従来の値（非ゼロ終了は failed）のままです。state=pending は人の承認待ち、running / auto_running は実行中です。pending の要求には queue_position（承認待ちの中で古い順に何番目か、1 が先頭）と queue_length を付けます。",
 			"annotations": map[string]any{"title": "要求の状態を取得", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"request_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 20},
+					"request_ids":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": 20, "description": "request_id（完全な ID か、一意に決まる前方一致）"},
 					"wait_seconds":   map[string]any{"type": "integer", "description": "終端状態になるまで待つ最大秒数（既定 0・最大 45・推奨 30〜45）。範囲外は 0〜45 に丸めます"},
 					"include_output": boolean("stdout/stderr を含める（既定 true）"),
 				},
@@ -1302,16 +1341,17 @@ func mcpTools() []map[string]any {
 		{
 			"name":        "get_command_history",
 			"title":       "コマンド履歴",
-			"description": "承認キューと実行履歴の要約（stdout なし）を新しい順に返します。既定では呼び出し元のエージェント（エージェント用トークンの名前、または agent_name）の分だけを返します。all_agents は Bearer 認証時のみ使えます。",
+			"description": "承認キューと実行履歴の要約（stdout なし）を新しい順に返します。既定では呼び出し元のエージェント（エージェント用トークンの名前、または agent_name）の分だけを返します。all_agents は Bearer 認証時のみ使えます。client_request_id を指定すると、その冪等キーで作った要求だけを返します（request_id を見失ったときに使います。24時間を過ぎた分も返します）。",
 			"annotations": map[string]any{"title": "コマンド履歴", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"host":       str("接続先名で絞り込み"),
-					"state":      map[string]any{"type": "string", "enum": requestStates},
-					"agent_name": str("呼び出し元のエージェント名（エージェント用トークンで認証した場合は省略可。トークンの名前と違う値はトークン側の名前に置き換えて warning を返します）"),
-					"limit":      map[string]any{"type": "integer", "minimum": 1, "maximum": maxHistoryLimit, "description": "件数（既定 20）"},
-					"all_agents": boolean("すべてのエージェントの履歴を返す（Bearer 認証時のみ）"),
+					"host":              str("接続先名で絞り込み"),
+					"client_request_id": map[string]any{"type": "string", "maxLength": maxClientRequestIDLen, "description": "execute_command に付けた冪等キーで絞り込み"},
+					"state":             map[string]any{"type": "string", "enum": requestStates},
+					"agent_name":        str("呼び出し元のエージェント名（エージェント用トークンで認証した場合は省略可。トークンの名前と違う値はトークン側の名前に置き換えて warning を返します）"),
+					"limit":             map[string]any{"type": "integer", "minimum": 1, "maximum": maxHistoryLimit, "description": "件数（既定 20）"},
+					"all_agents":        boolean("すべてのエージェントの履歴を返す（Bearer 認証時のみ）"),
 				},
 				"additionalProperties": false,
 			},

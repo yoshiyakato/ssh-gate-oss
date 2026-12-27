@@ -1623,6 +1623,36 @@ func (s *Store) loadCommandRequest(id string) (CommandRequest, bool, error) {
 	return req, true, nil
 }
 
+// loadRequestsByIDPrefix returns up to limit requests (without output) whose
+// ID starts with prefix, newest first (u09: a request_id with its tail cut
+// off). owner != "" keeps only that agent's requests. LIKE wildcards in
+// prefix are escaped, so only a literal prefix matches.
+func (s *Store) loadRequestsByIDPrefix(prefix string, owner string, limit int) ([]CommandRequest, error) {
+	escaped := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix)
+	query := `SELECT ` + historyColumns + ` FROM command_requests WHERE id LIKE ? ESCAPE '\' AND deleted_at = 0`
+	args := []any{escaped + "%"}
+	if owner != "" {
+		query += ` AND requested_by = ?`
+		args = append(args, owner)
+	}
+	query += ` ORDER BY created_at DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []CommandRequest{}
+	for rows.Next() {
+		req, err := scanRequest(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, req)
+	}
+	return out, rows.Err()
+}
+
 // historyFilter is the get_command_history query. Empty fields do not
 // filter. ConnectionID and HostName match either column, so renamed or
 // deleted connections still find their history.
@@ -1631,7 +1661,10 @@ type historyFilter struct {
 	HostName     string
 	State        string
 	RequestedBy  string
-	Limit        int
+	// ClientRequestID matches the agent's idempotency key (u09): finds a
+	// request whose request_id the agent lost. No 24-hour window here.
+	ClientRequestID string
+	Limit           int
 	// SessionViewer hides the lines of AI sessions (ai_session_lines) that
 	// another agent sent: only their owner may see them (REQ-016 isolation).
 	// HideSessionLines turns that on; SessionViewer "" then hides them all.
@@ -1672,6 +1705,10 @@ func (s *Store) loadCommandHistory(f historyFilter) ([]CommandRequest, error) {
 	if f.RequestedBy != "" {
 		where = append(where, `requested_by = ?`)
 		args = append(args, f.RequestedBy)
+	}
+	if f.ClientRequestID != "" {
+		where = append(where, `client_request_id = ?`)
+		args = append(args, f.ClientRequestID)
 	}
 	if f.HideSessionLines {
 		where = append(where, `(requested_by = ? OR id NOT IN (SELECT request_id FROM ai_session_lines))`)

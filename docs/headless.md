@@ -294,3 +294,5 @@ MCP の結果の読み方（`outcome` / `exit_code` / `isError`）は GUI 版と
 | タブを増やすと固まる | 平文 HTTP の同時接続数の制限。TLS にする |
 | MCP クライアントが 401 になる | 応答の `error.data.reason`。`token_mismatch` なら接続 URL のポートが待受ポート（`error.data.port`）と同じか・別の ssh-gete のトークンでないか、`token_rotated` / `token_revoked` なら `--print-mcp-token` / `--issue-agent-token` で今のトークンを出して差し替える |
 | MCP の結果に `warning`（agent_name does not match the agent token）が出る | エージェント用トークンの名前と `agent_name` が違う。要求はトークン側の名前で承認キューに入っている。`agent_name` を省略するかトークン名に揃えると承認省略も効く（GUI 版も同じ） |
+| MCP の `get_request_status` が `not_found` を返す | ID の末尾が欠けていないか（一意に決まる前方一致なら引けます。`REQ-<13桁の時刻>-` までは必要）。要求を作ったときと同じエージェント用トークンで呼んでいるか（別のトークンで作った要求は `not_found` になります）。`client_request_id` を付けていれば `get_command_history` の `client_request_id` で引けます。GUI 版でも同じです |
+| `execute_command` が `idempotency_conflict` を返す | 24 時間以内に同じ `client_request_id` を別の接続先かコマンドで使っています。新しいコマンドには新しい値を付けてください（`existing_request_id` が先の要求です）。同じ接続先・同じコマンドの再送なら既存の要求が `deduplicated: true` で返ります |
