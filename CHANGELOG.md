@@ -16,6 +16,9 @@ GUI 版・headless 版（Web 管理画面）の両方に入ります（コアと
 - agent_name の食い違いで止めない（u08）: エージェント用トークンではトークンの名前に置き換えて `warning` を返す（その要求は承認省略しない）
 - request_id を見失わない（u09）: 前方一致で引ける・`not_found` に `hint`・`get_command_history` を `client_request_id` で絞り込める。同じキーで中身が違うと `idempotency_conflict`
 - 接続先ごとの作業フォルダ・PATH・環境変数（u10）: MCP のコマンドと AI セッションに自動で適用。`list_hosts` に `cwd` / `ai_session_available` ほか
+- Android 端末（adb）の接続先（`docs/spec/phase8-adb.md`）: 種別「ADB」を追加。`execute_command` は `adb -s <シリアル> shell` になり、`adb_install` / `adb_uninstall` / `adb_push` / `adb_pull` / `adb_screencap` / `adb_logcat` / `adb_fetch_artifact` / `adb_devices` を追加。すべて既存の承認キュー・リスク判定（Android 用の規則）・監査を通る（`adb_devices` と `adb_fetch_artifact` は端末を操作しないので承認なし）。複数台の同時接続に対応し、接続先ごとに端末のシリアルを結び付ける（未設定で 2 台以上なら `adb_device_ambiguous` で止める）。adb の自動検出（PATH → Homebrew → /usr/local → Android SDK）。接続先の編集画面に「検出」ボタン（`adb devices -l`）
+- adb と u01〜u10 の組み合わせ: `adb_*` にも `title` / `purpose` / `approval_ttl` と agent_name の扱い（u08）が効く。接続先の自動通過は High の adb 操作と `adb_install` / `adb_push`（端末へのファイル送信）を通さず、それらの要求から自動通過も設定できない。`put_file` / `get_file` は SSH だけ（adb では `adb_not_supported`。`adb_push` / `adb_pull` を使う）。中身を送った `adb_install` / `adb_push` は承認待ちが最長 24 時間で `resubmit_request` できない。`resubmit_request` は adb の要求を Android の規則で判定し直す。作業フォルダ・PATH・環境変数（u10）と AI セッションは SSH だけ（adb の接続先では設定できず、`list_hosts` は `ai_session_available: false`）。`adb_fetch_artifact` も request_id の前方一致で引ける
+- データベースを v6 に更新: v1.03（v5）の DB は起動時にバックアップを取ってから 1 段で v6 にする（adb の列と、上の u03〜u10 の表・列）。v6 の DB は v1.03 以前の版では開けません（「新しいバージョン（v6）で作成されています」で止まる。戻すときは移行前のバックアップを使う）
 - 項目どうしの組み合わせ: ファイル転送の要求からは自動通過を設定できない／`resubmit_request` はファイル転送を出し直さず、`redact`・件名・用途を引き継ぐ／ファイル転送と出し直しでも agent_name の食い違いは `warning` で続行
 
 ## Ver.20261102-01（v1.03）

@@ -181,9 +181,16 @@ type Connection struct {
 	BaudRate      int    `json:"baudRate"`
 	// DataBits (5-8), Parity (none/odd/even/mark/space) and StopBits
 	// ("1"/"1.5"/"2") are serial-only. RTS/CTS flow control is not supported.
-	DataBits       int      `json:"dataBits"`
-	Parity         string   `json:"parity"`
-	StopBits       string   `json:"stopBits"`
+	DataBits int    `json:"dataBits"`
+	Parity   string `json:"parity"`
+	StopBits string `json:"stopBits"`
+	// AdbPath, AdbSerial and AdbTransport are adb-only (phase8-adb.md):
+	// the adb executable on this PC ("" = auto-detect), the device serial
+	// the connection is bound to, and an optional host:port for adb over
+	// TCP/IP.
+	AdbPath        string   `json:"adbPath"`
+	AdbSerial      string   `json:"adbSerial"`
+	AdbTransport   string   `json:"adbTransport"`
 	ConnectTimeout int      `json:"connectTimeout"`
 	CommandTimeout int      `json:"commandTimeout"`
 	Tags           []string `json:"tags"`
@@ -202,10 +209,25 @@ type Connection struct {
 
 // connectionType normalizes the transport, defaulting legacy rows to SSH.
 func (c Connection) connectionType() string {
-	if c.Type == "Serial" {
+	switch {
+	case c.Type == "Serial":
 		return "Serial"
+	case strings.EqualFold(strings.TrimSpace(c.Type), "adb"):
+		return "ADB"
 	}
 	return "SSH"
+}
+
+// isADB reports an Android device reached through the adb executable on
+// this PC (phase8-adb.md).
+func (c Connection) isADB() bool {
+	return c.connectionType() == "ADB"
+}
+
+// hasSSH reports whether the connection is an SSH target: neither serial
+// nor adb. Host keys, credentials and SSH sessions only exist for these.
+func (c Connection) hasSSH() bool {
+	return c.connectionType() == "SSH"
 }
 
 func (c Connection) usesPassword() bool {
@@ -915,6 +937,10 @@ func (a *App) sessionSummaries() []SessionSummary {
 			}
 			s.Label = fmt.Sprintf("%s @%d", serialPortOf(conn), baud)
 		}
+		if conn.isADB() {
+			s.Kind = "adb"
+			s.Label = adbTargetLabel(conn)
+		}
 		if !rt.Since.IsZero() {
 			s.ConnectedSince = rt.Since.Format(time.RFC3339)
 		}
@@ -1055,9 +1081,9 @@ func (a *App) TestConnectionWithPassphrase(id string, passphrase string) ActionR
 // password for a saved connection means "use the stored one".
 func (a *App) TestConnectionConfig(conn Connection, passphrase string) ActionResult {
 	conn = normalizeConnection(conn)
-	if conn.ID != "" && conn.usesPassword() && conn.Credential == "" && conn.Type != "Serial" {
+	if conn.ID != "" && conn.usesPassword() && conn.Credential == "" && conn.hasSSH() {
 		saved, ok := a.connectionByID(conn.ID)
-		if !ok || !saved.usesPassword() || saved.connectionType() == "Serial" || !sameEndpoint(saved, conn) {
+		if !ok || !saved.usesPassword() || !saved.hasSSH() || !sameEndpoint(saved, conn) {
 			// The stored password (or one given for this session) belongs
 			// to a saved password connection at the saved host/port/user:
 			// never send it anywhere else (audit #36), and not when the
@@ -1072,6 +1098,9 @@ func (a *App) TestConnectionConfig(conn Connection, passphrase string) ActionRes
 	if conn.Type == "Serial" {
 		return a.testSerialConnection(conn)
 	}
+	if conn.isADB() {
+		return a.testADBConnection(conn)
+	}
 	if conn.Host == "" || conn.User == "" {
 		return ActionResult{OK: false, Code: "required", Message: "ホスト名/IPアドレスとユーザー名を入力してください"}
 	}
@@ -1081,6 +1110,9 @@ func (a *App) TestConnectionConfig(conn Connection, passphrase string) ActionRes
 func (a *App) testConnectionConfig(conn Connection, passphrase string) ActionResult {
 	if conn.Type == "Serial" {
 		return a.testSerialConnection(conn)
+	}
+	if conn.isADB() {
+		return a.testADBConnection(conn)
 	}
 	displayName := conn.Name
 	if strings.TrimSpace(displayName) == "" {
@@ -1186,7 +1218,7 @@ func (a *App) recordConnectionTest(tested Connection, result string, message str
 	}
 	a.mu.Unlock()
 	// Serial errors stay: they follow the device (serial_mode.go).
-	if result == "ok" && tested.connectionType() != "Serial" {
+	if result == "ok" && tested.hasSSH() {
 		a.noteSSHReachable(tested.ID)
 	}
 }
@@ -1228,7 +1260,8 @@ func passwordRequiredResult(id string) ActionResult {
 func sameTarget(x Connection, y Connection) bool {
 	return x.connectionType() == y.connectionType() && x.Host == y.Host && x.Port == y.Port && x.User == y.User &&
 		x.AuthMethod == y.AuthMethod && x.Credential == y.Credential && x.SerialPort == y.SerialPort &&
-		x.BaudRate == y.BaudRate && x.DataBits == y.DataBits && x.Parity == y.Parity && x.StopBits == y.StopBits
+		x.BaudRate == y.BaudRate && x.DataBits == y.DataBits && x.Parity == y.Parity && x.StopBits == y.StopBits &&
+		x.AdbPath == y.AdbPath && x.AdbSerial == y.AdbSerial && x.AdbTransport == y.AdbTransport
 }
 
 // DisconnectConnection closes every terminal tab of the connection and
@@ -1295,6 +1328,18 @@ func (a *App) saveConnection(connection Connection) (result ActionResult, post f
 		// in SQLite, and the host would still match MCP host lookups.
 		connection.Host, connection.User, connection.Credential = "", "", ""
 		connection.MCPFirstTrust = false
+		connection.AdbPath, connection.AdbSerial, connection.AdbTransport = "", "", ""
+	} else if connection.isADB() {
+		if err := validateADBConnection(connection); err != nil {
+			return ActionResult{OK: false, Code: err.code, Field: err.field, Message: err.message, ID: connection.ID}, nil
+		}
+		// An adb row keeps no SSH or serial leftovers: no password in
+		// SQLite, no host for MCP host lookups (phase8-adb.md §3).
+		connection.Host, connection.User, connection.Credential = "", "", ""
+		connection.AuthMethod = configAuthKey
+		connection.MCPFirstTrust = false
+		connection.SerialPort, connection.BaudRate = "", 0
+		connection.DataBits, connection.Parity, connection.StopBits = 0, "", ""
 	} else {
 		if connection.Host == "" || connection.User == "" {
 			field := "host"
@@ -1305,6 +1350,7 @@ func (a *App) saveConnection(connection Connection) (result ActionResult, post f
 		}
 		connection.SerialPort, connection.BaudRate = "", 0
 		connection.DataBits, connection.Parity, connection.StopBits = 0, "", ""
+		connection.AdbPath, connection.AdbSerial, connection.AdbTransport = "", "", ""
 		if field, msg := validateConnEnv(connection); field != "" {
 			return ActionResult{OK: false, Code: "invalid_env", Field: field, ID: connection.ID, Message: msg}, nil
 		}
@@ -1316,7 +1362,7 @@ func (a *App) saveConnection(connection Connection) (result ActionResult, post f
 	// A typed password is written to the keychain before the row, without
 	// a.mu. A new connection gets its ID first so the item has a name.
 	isNew := connection.ID == ""
-	newPassword := connection.Type != "Serial" && connection.usesPassword() && connection.Credential != ""
+	newPassword := connection.hasSSH() && connection.usesPassword() && connection.Credential != ""
 	if newPassword {
 		if conflict := a.saveConflict(connection); !conflict.OK {
 			return conflict, nil
@@ -1395,7 +1441,7 @@ func (a *App) saveConnection(connection Connection) (result ActionResult, post f
 	}
 
 	previous := a.conns[index]
-	if connection.Type != "Serial" && connection.usesPassword() && previous.usesPassword() && !newPassword {
+	if connection.hasSSH() && connection.usesPassword() && previous.usesPassword() && !newPassword {
 		if !sameEndpoint(previous, connection) {
 			// The stored password is bound to the saved host/port/user; a new
 			// endpoint needs it typed again (audit #36).
@@ -1432,7 +1478,7 @@ func (a *App) saveConnection(connection Connection) (result ActionResult, post f
 		delete(a.sshPassphrases, connection.ID)
 	}
 	a.forgetSecretsLocked(connection.ID)
-	stopsUsingPassword := !connection.usesPassword() || connection.connectionType() == "Serial"
+	stopsUsingPassword := !connection.usesPassword() || !connection.hasSSH()
 	if (newPassword || stopsUsingPassword || !sameEndpoint(previous, connection)) && a.sessionSecrets != nil {
 		// The saved password now wins over one given for this session, a
 		// session password never follows the connection to a new endpoint,
@@ -2267,6 +2313,9 @@ func normalizeConnection(connection Connection) Connection {
 		connection.Credential = strings.TrimSpace(connection.Credential)
 	}
 	connection.SerialPort = strings.TrimSpace(connection.SerialPort)
+	connection.AdbPath = strings.TrimSpace(connection.AdbPath)
+	connection.AdbSerial = strings.TrimSpace(connection.AdbSerial)
+	connection.AdbTransport = normalizeADBTransport(connection.AdbTransport)
 	connection.KeyPassphrase = ""
 	connection.CredentialSet = false
 	if connection.Port <= 0 || connection.Port > 65535 {
@@ -2749,6 +2798,10 @@ func requestRiskReasons(req CommandRequest) []string {
 			return []string{"put_file は接続先へのファイル書き込み（常に High）"}
 		}
 		return []string{"get_file は接続先からのファイル読み取り（Medium）"}
+	}
+	if strings.HasPrefix(req.TargetFP, "adb:") {
+		// adb requests are classified with the Android rules (phase8-adb.md §6).
+		return adbRiskReasons(req.Command)
 	}
 	reasons := analyzeCommandWith(req.Command, req.SessionID == "").reasons
 	if reasons == nil {

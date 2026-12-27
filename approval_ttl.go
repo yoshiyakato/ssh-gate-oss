@@ -254,6 +254,13 @@ func (a *App) resubmitRequestAs(caller mcpCaller, args resubmitArgs, origID stri
 	if conn.connectionType() == "Serial" {
 		return toolError("serial_not_supported", "serial connections are interactive-only; not executable via MCP", nil), nil
 	}
+	if adbUploadDirective(conn, orig.Command) {
+		// adb_install / adb_push with sent bytes: like put_file, the bytes
+		// are not kept long enough to replay them (u05 x adb).
+		return toolError("not_resubmittable",
+			"adb_install / adb_push with apk_base64 / content_base64 cannot be resubmitted; call the tool again with the content",
+			map[string]any{"state": orig.Status}), nil
+	}
 
 	if requested <= 0 {
 		// Not given: the same approval time as the original request.
@@ -264,7 +271,7 @@ func (a *App) resubmitRequestAs(caller mcpCaller, args resubmitArgs, origID stri
 	if r := strings.TrimSpace(args.Reason); r != "" {
 		reason = r
 	}
-	req := newCommandRequest(conn, orig.Command, reason, orig.RequestedBy, classifyRisk(orig.Command), statePending)
+	req := newCommandRequest(conn, orig.Command, reason, orig.RequestedBy, classifyRiskFor(conn, orig.Command), statePending)
 	req.TimeoutSeconds = orig.TimeoutSeconds
 	req.ResubmittedFrom = orig.ID
 	// Keep execute_command's redact patterns (u04): the copy must not show

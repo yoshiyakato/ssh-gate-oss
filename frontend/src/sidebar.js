@@ -70,6 +70,7 @@ function countLabel(t, key, n) {
 }
 
 function kindIcon(kind) {
+  if (kind === 'adb') return 'bi-phone';
   return kind === 'serial' ? 'bi-usb-symbol' : 'bi-hdd-network';
 }
 

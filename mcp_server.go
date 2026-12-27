@@ -47,8 +47,8 @@ var finalRequestStates = []string{
 // so a test can shorten it to prove the real wait is capped.
 var mcpStatusMaxWait = 45
 
-var errorKinds = []string{"connect", "auth", "credential_unavailable", "hostkey", "hostkey_unknown", "timeout", "exit_nonzero", "canceled",
-	"file_exists", "file_too_large", "content_unavailable", "transfer"}
+var errorKinds = append([]string{"connect", "auth", "credential_unavailable", "hostkey", "hostkey_unknown", "timeout", "exit_nonzero", "canceled",
+	"file_exists", "file_too_large", "content_unavailable", "transfer"}, adbErrorKinds...)
 
 type rpcRequest struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -357,6 +357,8 @@ func (a *App) callMCPTool(ctx context.Context, caller mcpCaller, params toolCall
 			return nil, err
 		}
 		return a.getFileTool(caller, args)
+	case "adb_devices", "adb_install", "adb_uninstall", "adb_push", "adb_pull", "adb_screencap", "adb_logcat", "adb_fetch_artifact":
+		return a.callADBTool(ctx, caller, params)
 	default:
 		if result, rpcErr, handled := a.callAISessionTool(ctx, caller, params); handled { // REQ-016
 			return result, rpcErr
@@ -413,6 +415,13 @@ func (a *App) listHostsForAgent(args listHostsArgs) []map[string]any {
 				"executable": false,
 				"in_use":     inUse,
 			})
+			continue
+		}
+		if conn.isADB() {
+			if args.ConnectedOnly && inflight[conn.ID] == 0 {
+				continue
+			}
+			hosts = append(hosts, adbHostEntry(conn, inflight[conn.ID], pending[conn.ID]))
 			continue
 		}
 		rt := terminals[conn.ID]
@@ -604,7 +613,7 @@ func (a *App) executeCommandToolAs(ctx context.Context, caller mcpCaller, args e
 		return toolError("serial_not_supported", "serial connections are interactive-only; not executable via MCP", nil), nil
 	}
 
-	risk := classifyRisk(args.Command)
+	risk := classifyRiskFor(conn, args.Command)
 	if a.needsHumanApproval(conn, risk, args.Command, caller, agentName, args.ForceQueue) {
 		// A connection auto-approval the human set on the approval screen
 		// (u03): same connection, risk at most the approved one, never High.
@@ -612,6 +621,12 @@ func (a *App) executeCommandToolAs(ctx context.Context, caller mcpCaller, args e
 			return a.runBypassedCommand(ctx, conn, args, agentName, risk, decidedByAutoPrefix+grant.ID, unlock), nil
 		}
 		ttl, capped := a.effectiveApprovalTTL(approvalTTL)
+		uploadCapped := false
+		if adbUploadDirective(conn, args.Command) && ttl > adbFileTTL {
+			// The sent bytes are kept for adbFileTTL: a longer wait would
+			// end in an approval that cannot run (u05 x adb).
+			ttl, uploadCapped = adbFileTTL, true
+		}
 		req, err := a.queueCommandWithOptions(conn, args.Command, args.Reason, labels, agentName, risk, args.ClientRequestID, args.TimeoutSeconds, args.Redact, ttl)
 		if err != nil {
 			return toolError("storage", err.Error(), nil), nil
@@ -619,6 +634,9 @@ func (a *App) executeCommandToolAs(ctx context.Context, caller mcpCaller, args e
 		out := a.withQueuePosition(executeView(req), req)
 		if capped {
 			out["notice"] = fmt.Sprintf("approval_ttl was capped at the maximum set by the human (%s)", ttl)
+		}
+		if uploadCapped {
+			out["notice"] = fmt.Sprintf("approval_ttl was capped at %s: the sent content is kept only that long", adbFileTTL)
 		}
 		// Approval bypass needs the agent's own token; with the shared token
 		// (or none) a grant for this name is ignored.
@@ -705,7 +723,7 @@ func (a *App) runBypassedCommand(ctx context.Context, conn Connection, args exec
 			// SSH start: record it without running the command.
 			execErr = cause
 		} else {
-			result, execErr = a.executeSSH(execCtx, conn, args.Command, args.TimeoutSeconds, mcpCredentialTimeout)
+			result, execErr = a.executeSSH(withExecRequestID(execCtx, req.ID), conn, args.Command, args.TimeoutSeconds, mcpCredentialTimeout)
 		}
 		state := stateAutoSucceeded
 		switch {
@@ -1108,7 +1126,7 @@ func (a *App) hostCandidates(ref string, limit int) []string {
 	defer a.mu.RUnlock()
 	var near, rest []string
 	for _, conn := range a.conns {
-		if conn.connectionType() != "SSH" {
+		if conn.connectionType() == "Serial" {
 			continue
 		}
 		if lower != "" && strings.Contains(strings.ToLower(conn.Name), lower) {
@@ -1150,7 +1168,7 @@ func mcpTools() []map[string]any {
 	}
 	strArray := map[string]any{"type": "array", "items": map[string]any{"type": "string"}}
 	errorProps := map[string]any{
-		"error_kind":     str("ツールエラーのコード（host_not_found / ambiguous_host / serial_not_supported / server_busy / unauthorized_bypass / not_found / not_resubmittable）または実行エラーの種類"),
+		"error_kind":     str("ツールエラーのコード（host_not_found / ambiguous_host / serial_not_supported / not_adb_host / adb_not_supported / server_busy / unauthorized_bypass / not_found / not_resubmittable）または実行エラーの種類"),
 		"message":        str("エラーの説明"),
 		"candidates":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": maxCandidates, "description": "候補の接続先名"},
 		"retry_after_ms": map[string]any{"type": "integer", "description": "server_busy のとき、再試行までの目安（ミリ秒）"},
@@ -1265,8 +1283,8 @@ func mcpTools() []map[string]any {
 	}
 	hostProps := map[string]any{
 		"name":                 str("接続先名"),
-		"type":                 map[string]any{"type": "string", "enum": []string{"ssh", "serial"}},
-		"executable":           boolean("MCP から実行できるか（serial は常に false）"),
+		"type":                 map[string]any{"type": "string", "enum": []string{"ssh", "serial", "adb"}},
+		"executable":           boolean("MCP から実行できるか（serial は常に false、adb は true）"),
 		"tags":                 strArray,
 		"description":          str("接続先の説明"),
 		"connected":            boolean("ターミナルか実行中のコマンドで接続しているか"),
@@ -1275,17 +1293,20 @@ func mcpTools() []map[string]any {
 		"inflight":             map[string]any{"type": "integer"},
 		"pending_approvals":    map[string]any{"type": "integer"},
 		"in_use":               boolean("serial: このアプリのターミナルで使用中か"),
-		"cwd":                  str("コマンドと AI セッションが始まる作業フォルダ（接続先に登録された値。空ならログイン時のフォルダ＝通常はホーム）"),
-		"path_prepend":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "PATH の先頭に自動で追加されるフォルダ"},
-		"env_names":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "自動で設定される環境変数の名前（値は返しません）"},
+		"cwd":                  str("ssh のみ: コマンドと AI セッションが始まる作業フォルダ（接続先に登録された値。空ならログイン時のフォルダ＝通常はホーム）"),
+		"path_prepend":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "ssh のみ: PATH の先頭に自動で追加されるフォルダ"},
+		"env_names":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "ssh のみ: 自動で設定される環境変数の名前（値は返しません）"},
 		"ai_session_available": boolean("ssh のみ: AI セッション（open_session / send_line）をこの接続先で使えるか。false なら人が「AI セッション」→「設定」で有効にする必要があります"),
 		"ai_session_shell":     boolean("ssh のみ: open_session の mode=shell をこの接続先で使えるか"),
+		"device_serial":        str("adb: この接続先が結び付いている端末のシリアル（adb -s に渡す値）"),
+		"transport":            str("adb: usb か tcp"),
+		"adb":                  map[string]any{"type": "object", "description": "adb: ゲート PC 上の adb 実行ファイル（found / source / path）"},
 	}
 	return append([]map[string]any{
 		{
 			"name":        "list_hosts",
 			"title":       "接続先一覧",
-			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。cwd・path_prepend・env_names は接続先に登録された作業フォルダと環境で、execute_command と AI セッションには自動で適用されるため、毎回 cd や export PATH=... を前に付ける必要はありません。ai_session_available が true なら、cd や環境変数を保ったまま複数行を送る AI セッション（open_session）を使えます。",
+			"description": "ssh-gete に登録された接続先と、接続中・実行中・承認待ちの件数を返します。type=serial の接続先は MCP から実行できません。type=adb の接続先（ゲート PC に USB でつないだ Android 端末）は execute_command（adb shell）と adb_* ツールで操作できます（put_file / get_file・cwd・path_prepend・env_names・AI セッションは ssh のみ）。cwd・path_prepend・env_names は接続先に登録された作業フォルダと環境で、execute_command と AI セッションには自動で適用されるため、毎回 cd や export PATH=... を前に付ける必要はありません。ai_session_available が true なら、cd や環境変数を保ったまま複数行を送る AI セッション（open_session）を使えます。",
 			"annotations": map[string]any{"title": "接続先一覧", "readOnlyHint": true, "idempotentHint": true, "openWorldHint": false},
 			"inputSchema": map[string]any{
 				"type": "object",
@@ -1302,7 +1323,7 @@ func mcpTools() []map[string]any {
 		{
 			"name":         "execute_command",
 			"title":        "コマンド実行を要求",
-			"description":  "SSH コマンドの実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。コマンドは接続先に登録された作業フォルダ（list_hosts の cwd）で、登録された PATH・環境変数を設定してから実行されます（cd や export を毎回前に付ける必要はありません。移動できないときは実行せず終了コード 201）。同じ接続先で何段も続ける作業は、ai_session_available が true なら open_session / send_line の方が向いています。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。人が承認画面でその接続先に「自動通過」（8時間・24時間・7日間）を設定した場合も、同じ接続先・承認したリスク以下（High は除く）のコマンドは即時実行されます（decided_by=auto:<ID>）。結果には risk と、その理由 risk_reasons が付きます。読み取り系のコマンドは、パスを単一引用符で囲む（例: cat '/var/log/my app.log'）と Low のまま判定されます。二重引用符・$・バッククォート・リダイレクトは High です。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。コマンドが実行できて非ゼロで終了した場合（grep の 1 など）はエラー扱い（isError）にせず、outcome=completed と exit_code を返します。isError になるのは、即時実行でゲート側が失敗した場合（接続不可・認証失敗・ホスト鍵・タイムアウト・中断など。outcome=gate_failed / aborted）だけです。同時実行の上限を超えると server_busy と retry_after_ms を返します。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など。既定 24h、上限は人が設定で決める）で選べます。期限までに承認されないと state=expired になり、resubmit_request で出し直せます。title（件名）と purpose（用途）を付けると、承認画面・一覧・履歴と承認待ちの通知（OS／ブラウザ通知・Webhook）に表示され、人が何の申請かをすぐ判断できます。承認待ちのときは queue_position（承認待ちの中で何番目か）と queue_length も返します。",
+			"description":  "SSH コマンド（type=adb の接続先では adb -s <シリアル> shell のコマンド）の実行を要求します。原則として人間の承認キューに入り state=pending と request_id を返します。結果は get_request_status で待って取得してください。ssh の接続先では、コマンドは接続先に登録された作業フォルダ（list_hosts の cwd）で、登録された PATH・環境変数を設定してから実行されます（cd や export を毎回前に付ける必要はありません。移動できないときは実行せず終了コード 201）。同じ接続先で何段も続ける作業は、ai_session_available が true なら open_session / send_line の方が向いています。エージェント用トークンで認証し承認省略を許可されたエージェントのコマンドは、許可されたリスク上限（既定 Medium）まで即時実行されます（High は人が GUI でリスク上限を High にした場合だけ）。人が承認画面でその接続先に「自動通過」（8時間・24時間・7日間）を設定した場合も、同じ接続先・承認したリスク以下（High は除く）のコマンドは即時実行されます（decided_by=auto:<ID>）。結果には risk と、その理由 risk_reasons が付きます。読み取り系のコマンドは、パスを単一引用符で囲む（例: cat '/var/log/my app.log'）と Low のまま判定されます。二重引用符・$・バッククォート・リダイレクトは High です。即時実行が RequestTimeout を超えると state=running を返し、実行は続きます。コマンドが実行できて非ゼロで終了した場合（grep の 1 など）はエラー扱い（isError）にせず、outcome=completed と exit_code を返します（type=adb では adb の終了コード。Android 6 以前の端末は adb shell が端末側の終了コードを返さないため、常に 0 になることがあります。出力で確かめてください）。isError になるのは、即時実行でゲート側が失敗した場合（接続不可・認証失敗・ホスト鍵・タイムアウト・中断など。outcome=gate_failed / aborted）だけです。同時実行の上限を超えると server_busy と retry_after_ms を返します。承認待ちの期限は approval_ttl（1h / 8h / 24h / 7d など。既定 24h、上限は人が設定で決める）で選べます。期限までに承認されないと state=expired になり、resubmit_request で出し直せます。title（件名）と purpose（用途）を付けると、承認画面・一覧・履歴と承認待ちの通知（OS／ブラウザ通知・Webhook）に表示され、人が何の申請かをすぐ判断できます。承認待ちのときは queue_position（承認待ちの中で何番目か）と queue_length も返します。",
 			"annotations":  map[string]any{"title": "コマンド実行を要求", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true},
 			"inputSchema":  executeSchema,
 			"outputSchema": object(executeProps),
@@ -1382,7 +1403,7 @@ func mcpTools() []map[string]any {
 				"agent":    str("絞り込んだエージェント名（all_agents のときは *）"),
 			}),
 		},
-	}, append(fileTransferTools(executeProps), aiSessionTools()...)...)
+	}, append(fileTransferTools(executeProps), append(adbTools(), aiSessionTools()...)...)...)
 }
 
 // toolResult wraps a tool's output. structuredContent carries the object;

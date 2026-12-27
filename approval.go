@@ -54,8 +54,13 @@ func requestIDNonce() string {
 }
 
 // targetFingerprint identifies where a command would run (user@host:port).
-// Serial connections have no SSH target and yield "".
+// Serial connections have no SSH target and yield "". An adb connection is
+// identified by the device it is bound to ("adb:<serial>", phase8-adb.md §5),
+// so re-binding it to another device after a request refuses the approval.
 func targetFingerprint(conn Connection) string {
+	if conn.isADB() {
+		return adbTargetFingerprint(conn)
+	}
 	if conn.connectionType() == "Serial" || strings.TrimSpace(conn.Host) == "" {
 		return ""
 	}
@@ -288,12 +293,14 @@ func (a *App) GetApprovalTarget(id string) ApprovalTarget {
 	switch {
 	case !target.Executable:
 		target.Message = "シリアルの接続先ではコマンドを実行できません"
+	case target.Type == "ADB" && req.TargetFP != "" && target.FPChanged:
+		target.Message = fmt.Sprintf("要求後に実行先の端末が変わりました（%s → %s）", req.TargetFP, target.CurrentFP)
 	case target.TargetUnknown:
 		target.Message = targetUnknownMessage
 	case target.FPChanged:
 		target.Message = fmt.Sprintf("要求後に実行先が変わりました（%s → %s）", req.TargetFP, target.CurrentFP)
 	}
-	if target.Executable {
+	if target.Executable && conn.hasSSH() {
 		if info, err := a.hostKeyFingerprint(conn.ID); err == nil {
 			target.HostKey = info
 		}
@@ -370,7 +377,9 @@ func (a *App) approve(id string, command string, opts approveOptions) ActionResu
 		a.expireRequest(id)
 		return ActionResult{OK: false, Message: fmt.Sprintf("%s は承認期限（%s）を過ぎたため失効しました", id, requestExpiresAt(req).Format(time.RFC3339)), Code: "expired"}
 	}
-	approvedRisk := classifyRisk(command)
+	conn, _, connOK := a.resolveRequestTarget(req)
+	// adb connections classify with the Android rules (phase8-adb.md §6).
+	approvedRisk := classifyRiskFor(conn, command)
 	if req.Transfer != nil {
 		// A transfer's risk comes from transferRisk at request time, not
 		// from classifying its one-line summary.
@@ -383,7 +392,6 @@ func (a *App) approve(id string, command string, opts approveOptions) ActionResu
 			Message: fmt.Sprintf("修正したコマンドのリスクが %s → %s に上がりました。内容を確認のうえ、再度承認してください", req.Risk, approvedRisk),
 		}
 	}
-	conn, _, connOK := a.resolveRequestTarget(req)
 	// Serial connections are interactive-only: refuse before the request
 	// leaves pending (phase4-serial-patch §7.5).
 	if connOK && conn.connectionType() == "Serial" {
@@ -400,6 +408,11 @@ func (a *App) approve(id string, command string, opts approveOptions) ActionResu
 	}
 	if connOK && req.TargetFP == "" {
 		return ActionResult{OK: false, Code: "target_unknown", Message: targetUnknownMessage}
+	}
+	if opts.autoHours != 0 && connOK && adbTransferDirective(conn, req.Command) {
+		// adb install / push are file transfers to the device (u03 x u04 x
+		// adb): the same refusal as for put_file / get_file.
+		return ActionResult{OK: false, Code: "auto_unsupported", Pending: true, Message: "adb のインストール・ファイル送信の要求には自動通過を設定できません。通常の承認を使ってください"}
 	}
 	if opts.autoHours != 0 {
 		if !connOK {
@@ -514,7 +527,7 @@ func (a *App) approve(id string, command string, opts approveOptions) ActionResu
 		}
 		return done(ActionResult{OK: false, Code: "canceled", Message: fmt.Sprintf("%s は切断されたため実行しませんでした%s", id, bypassNote)})
 	}
-	result, execErr := a.executeRequest(execCtx, conn, running, command, timeout, guiCredentialTimeout)
+	result, execErr := a.executeRequest(withExecRequestID(execCtx, running.ID), conn, running, command, timeout, guiCredentialTimeout)
 	if errors.Is(execErr, errShuttingDown) {
 		// finishRequest records it as interrupted.
 		_, _ = a.finishRequest(running, stateFailed, result, execErr)
@@ -586,6 +599,9 @@ func agentErrorMessage(errorKind string) string {
 		return "the put_file content was lost; call put_file again"
 	case "transfer":
 		return "file transfer failed"
+	}
+	if msg := adbAgentErrorMessage(errorKind); msg != "" {
+		return msg
 	}
 	return "execution failed"
 }
@@ -737,7 +753,7 @@ func (a *App) needsHumanApproval(conn Connection, risk string, command string, c
 	if settings.RequireApprovalWriteOp && risk != "Low" {
 		return true
 	}
-	if settings.RequireApprovalSudo && commandUsesSudo(command) {
+	if settings.RequireApprovalSudo && commandUsesSudoFor(conn, command) {
 		return true
 	}
 	if settings.RequireApprovalProd {
@@ -896,6 +912,11 @@ func (a *App) executeSSH(parent context.Context, conn Connection, command string
 	if conn.connectionType() == "Serial" {
 		return commandResult{}, errors.New("serial connections are interactive-only")
 	}
+	if conn.isADB() {
+		// Same queue, audit and stop causes; the transport is the local adb
+		// executable instead of SSH (phase8-adb.md §5).
+		return a.executeADB(parent, conn, command, timeoutOverride)
+	}
 	credCtx, credCancel := context.WithTimeout(parent, credTimeout)
 	conn, err := a.resolveCredential(credCtx, conn)
 	credCancel()
@@ -960,7 +981,8 @@ func isStopCause(err error) bool {
 
 func isExitError(err error) bool {
 	var exitErr *ssh.ExitError
-	return errors.As(err, &exitErr)
+	var adbExit *adbExitError
+	return errors.As(err, &exitErr) || errors.As(err, &adbExit)
 }
 
 func classifyExecError(err error) string {
@@ -986,6 +1008,9 @@ func classifyExecError(err error) string {
 		return "canceled"
 	case errors.As(err, &missing):
 		return "auth"
+	}
+	if kind := adbErrorKind(err); kind != "" {
+		return kind
 	}
 	if kind := hostKeyErrorKind(err); kind != "" {
 		return kind

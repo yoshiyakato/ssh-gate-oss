@@ -162,6 +162,10 @@ type ConnectionConfig struct {
 	WorkDir     *string            `yaml:"workDir" json:"workDir,omitempty"`
 	PathPrepend *[]string          `yaml:"pathPrepend" json:"pathPrepend,omitempty"`
 	Env         *map[string]string `yaml:"env" json:"env,omitempty"`
+	// adb only (phase8-adb.md §3).
+	AdbPath      *string `yaml:"adbPath" json:"adbPath,omitempty"`
+	AdbSerial    *string `yaml:"adbSerial" json:"adbSerial,omitempty"`
+	AdbTransport *string `yaml:"adbTransport" json:"adbTransport,omitempty"`
 
 	// Where secrets come from. Not database fields: they are bound in
 	// memory on every start and are not part of the hash.
@@ -481,6 +485,10 @@ func (cc ConnectionConfig) isSerial() bool {
 	return cc.Type != nil && strings.EqualFold(strings.TrimSpace(*cc.Type), "serial")
 }
 
+func (cc ConnectionConfig) isADB() bool {
+	return cc.Type != nil && strings.EqualFold(strings.TrimSpace(*cc.Type), "adb")
+}
+
 func (cc ConnectionConfig) usesPasswordAuth() bool {
 	return cc.Auth != nil && strings.EqualFold(strings.TrimSpace(*cc.Auth), "password")
 }
@@ -490,9 +498,9 @@ func (cc ConnectionConfig) validate() []string {
 	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
 	if cc.Type != nil {
 		switch strings.ToLower(strings.TrimSpace(*cc.Type)) {
-		case "ssh", "serial":
+		case "ssh", "serial", "adb":
 		default:
-			add("type は ssh か serial です（%q）", *cc.Type)
+			add("type は ssh / serial / adb のいずれかです（%q）", *cc.Type)
 		}
 	}
 	if cc.Auth != nil {
@@ -527,7 +535,29 @@ func (cc ConnectionConfig) validate() []string {
 			add("%s は 1 以上です（%d）", key, *v)
 		}
 	}
-	if cc.isSerial() {
+	adbKeys := map[string]bool{"adbPath": cc.AdbPath != nil, "adbSerial": cc.AdbSerial != nil, "adbTransport": cc.AdbTransport != nil}
+	if !cc.isADB() {
+		for key, set := range adbKeys {
+			if set {
+				add("%s は type: adb のときだけ書けます", key)
+			}
+		}
+	}
+	if cc.isADB() {
+		for key, set := range map[string]bool{"host": cc.Host != nil, "port": cc.Port != nil, "user": cc.User != nil, "auth": cc.Auth != nil,
+			"keyPath": cc.KeyPath != nil, "passphraseEnv": cc.PassphraseEnv != "", "mcpFirstTrust": cc.MCPFirstTrust != nil,
+			"passwordEnv": cc.PasswordEnv != "", "passwordFile": cc.PasswordFile != "",
+			"serialPort": cc.SerialPort != nil, "baudRate": cc.BaudRate != nil,
+			"dataBits": cc.DataBits != nil, "parity": cc.Parity != nil, "stopBits": cc.StopBits != nil,
+			"workDir": cc.WorkDir != nil, "pathPrepend": cc.PathPrepend != nil, "env": cc.Env != nil} {
+			if set {
+				add("%s は type: adb では書けません", key)
+			}
+		}
+		if err := validateADBConnection(normalizeConnection(cc.toConnection())); err != nil {
+			add("%s", err.message)
+		}
+	} else if cc.isSerial() {
 		if cc.SerialPort == nil || strings.TrimSpace(*cc.SerialPort) == "" {
 			add("type: serial には serialPort が必要です")
 		}
@@ -555,7 +585,7 @@ func (cc ConnectionConfig) validate() []string {
 			}
 		}
 	}
-	if !cc.isSerial() && (cc.WorkDir != nil || cc.PathPrepend != nil || cc.Env != nil) {
+	if !cc.isSerial() && !cc.isADB() && (cc.WorkDir != nil || cc.PathPrepend != nil || cc.Env != nil) {
 		conn := cc.toConnection()
 		normalizeConnEnv(&conn)
 		if field, msg := validateConnEnv(conn); field != "" {
@@ -706,6 +736,9 @@ func (cc ConnectionConfig) overlay(conn *Connection) []string {
 		if strings.EqualFold(strings.TrimSpace(s), "serial") {
 			return "Serial"
 		}
+		if strings.EqualFold(strings.TrimSpace(s), "adb") {
+			return "ADB"
+		}
 		return "SSH"
 	})
 	setStr("host", &conn.Host, cc.Host, func(s string) string { return strings.ToLower(strings.TrimSpace(s)) })
@@ -720,7 +753,7 @@ func (cc ConnectionConfig) overlay(conn *Connection) []string {
 		return configAuthKey
 	})
 	switch {
-	case conn.Type == "Serial":
+	case conn.Type == "Serial", conn.Type == "ADB":
 	case conn.usesPassword():
 		if !wasPassword {
 			// The column held a key path: it must not become the password.
@@ -767,6 +800,9 @@ func (cc ConnectionConfig) overlay(conn *Connection) []string {
 			changed = append(changed, "env")
 		}
 	}
+	setStr("adbPath", &conn.AdbPath, cc.AdbPath, strings.TrimSpace)
+	setStr("adbSerial", &conn.AdbSerial, cc.AdbSerial, strings.TrimSpace)
+	setStr("adbTransport", &conn.AdbTransport, cc.AdbTransport, normalizeADBTransport)
 	return changed
 }
 
@@ -1339,7 +1375,7 @@ func (a *App) bindConfigSecrets(connID string, cc ConnectionConfig, backend stri
 			}
 		}
 	}
-	if cc.PassphraseEnv != "" && !conn.usesPassword() && conn.connectionType() != "Serial" {
+	if cc.PassphraseEnv != "" && !conn.usesPassword() && conn.hasSSH() {
 		if value, set := os.LookupEnv(cc.PassphraseEnv); set && value != "" {
 			// Like a passphrase typed for this session: memory only, read
 			// again from the environment on every start.

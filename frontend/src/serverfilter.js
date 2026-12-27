@@ -127,7 +127,7 @@ export function serverTabs(connections, sessions, requests, serverFilter = ALL_S
     tabs.push({
       connId,
       name: text(conn?.name) || text(session?.connName),
-      kind: conn?.type === 'Serial' ? 'serial' : 'ssh',
+      kind: conn?.type === 'Serial' ? 'serial' : (conn?.type === 'ADB' ? 'adb' : 'ssh'),
       connState,
       symbol: connStateSymbol(connState),
       shells,

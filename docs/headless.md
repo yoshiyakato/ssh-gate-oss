@@ -157,6 +157,7 @@ web:
 - `mcp.maxTransferKB`（既定 1024）は MCP の `put_file` / `get_file`（SFTP）で 1 回に送受信できるファイルの上限です。`put_file` は内容が要求ボディに入るので `mcp.maxBodyKB` も合わせて上げてください（base64 で約 4/3 倍）。ファイル転送は承認省略の対象外で、必ず Web 画面（GUI 版と同じ承認画面）での承認が要ります。承認画面には方向・ファイル名・サイズ・SHA-256 が出ます。
 - `mcp.maxApprovalHours`（1〜720、既定 168）は、エージェントが `approval_ttl` で選べる承認待ちの期限の上限です。Web 画面の「MCP待受設定」でも変えられます。期限の近い要求は Web 画面の承認キューで強調され、通知が出ます（GUI 版と同じ）。期限が切れた要求は `resubmit_request` で出し直せます。
 - 接続先の `workDir`・`pathPrepend`・`env`（ssh のみ）で、MCP のコマンドと AI セッションの作業フォルダ・PATH の先頭に足すフォルダ・環境変数を決められます。Web 画面の接続先編集の「AI からのコマンドの実行環境」と同じ値です。`workDir` は `/` で始まる絶対パスか `~/...`、`env` の値は DB に平文で入り、エージェントも `printenv` などで読めるので（`list_hosts` が名前しか返さなくても）、秘密は書かないでください。リモートのログインシェルは sh / bash / zsh などの POSIX 互換が前提です。
+- 接続先に `type: adb`（Android 端末。[docs/spec/phase8-adb.md](spec/phase8-adb.md)）を書けます。項目は `adbPath`（省略で自動検出）・`adbSerial`・`adbTransport`（無線 adb の `ホスト:ポート`）だけで、`host` / `user` / `workDir` / `pathPrepend` / `env` などは書けません（誤りとして起動を拒否します）。adb の実行ファイルは headless を動かすマシンに要ります（Docker のイメージには入っていません）。`adb_*` ツールと承認・自動通過・`resubmit_request` の扱いは GUI 版と同じです。v1.04 のデータベースは v6 で、起動時に v1.03（v5）の DB をバックアップしてから移行します。移行後の DB は v1.03 では開けません。
 - `aiSession.enabled: true` で AI セッション（`open_session` など）を有効にできます。省略時は DB の値で、初期値は無効のままです。Web 画面では「AI セッション」→「設定」→「AI セッションを有効にする」です。
 
 ### 設定ファイルと Web 画面での変更の関係（`apply`）

@@ -147,11 +147,16 @@ func (a *App) connAutoApprovalFor(conn Connection, risk string, command string, 
 	if forceQueue || risk == "High" || conn.connectionType() == "Serial" {
 		return ConnAutoApproval{}, false
 	}
+	if adbTransferDirective(conn, command) {
+		// adb install / push put files on the device: like put_file (u04)
+		// they always wait for a human, whatever the grant covers.
+		return ConnAutoApproval{}, false
+	}
 	settings := a.GetMCPSettings()
 	if settings.RequireApprovalWriteOp && risk != "Low" {
 		return ConnAutoApproval{}, false
 	}
-	if settings.RequireApprovalSudo && commandUsesSudo(command) {
+	if settings.RequireApprovalSudo && commandUsesSudoFor(conn, command) {
 		return ConnAutoApproval{}, false
 	}
 	if settings.RequireApprovalProd && connIsProduction(conn) {

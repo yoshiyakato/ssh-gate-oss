@@ -1011,6 +1011,10 @@ func (m *aiSessionManager) open(ctx context.Context, req aiOpenRequest) (*aiSess
 	if req.Conn.connectionType() == "Serial" {
 		return nil, false, newAISessError(aiErrSerialNotSupported, "シリアル接続では AI セッションを開けません / serial connections are not supported", nil)
 	}
+	if req.Conn.isADB() {
+		// phase8-adb.md §9: one approved line per adb shell; no session.
+		return nil, false, newAISessError(aiErrSerialNotSupported, "adb の接続先では AI セッションを開けません（execute_command を使ってください） / adb connections do not support AI sessions; use execute_command", nil)
+	}
 	if req.Mode == "" {
 		req.Mode = aiModeExec
 	}

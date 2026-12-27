@@ -218,7 +218,7 @@ function trimmedList(value) {
 // transport are left out, and so is a stored password, which the backend
 // never sends back.
 export function editableSnapshot(conn) {
-  const type = conn?.type === 'Serial' ? 'Serial' : 'SSH';
+  const type = conn?.type === 'Serial' ? 'Serial' : (String(conn?.type ?? '').toUpperCase() === 'ADB' ? 'ADB' : 'SSH');
   const snap = {
     name: text(conn?.name),
     type,
@@ -231,6 +231,10 @@ export function editableSnapshot(conn) {
   if (type === 'Serial') {
     snap.serialPort = text(conn?.serialPort);
     snap.baudRate = num(conn?.baudRate);
+  } else if (type === 'ADB') {
+    snap.adbPath = text(conn?.adbPath);
+    snap.adbSerial = text(conn?.adbSerial);
+    snap.adbTransport = text(conn?.adbTransport);
   } else {
     snap.workDir = text(conn?.workDir);
     snap.pathPrepend = trimmedList(conn?.pathPrepend);
@@ -250,7 +254,7 @@ export function connectionDirtyState(draft, saved) {
   if (!saved) return 'modified';
   if (JSON.stringify(editableSnapshot(draft)) !== JSON.stringify(editableSnapshot(saved))) return 'modified';
   // A typed password is always a change: the saved side has no value to compare.
-  if ((draft.type ?? 'SSH') !== 'Serial' && usesPassword(draft) && String(draft.credential ?? '') !== '') {
+  if ((draft.type ?? 'SSH') === 'SSH' && usesPassword(draft) && String(draft.credential ?? '') !== '') {
     return 'modified';
   }
   return 'saved';

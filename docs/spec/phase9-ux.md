@@ -199,3 +199,17 @@ u01〜u10 を 1 本にまとめたときに決めたこと。どれも共有の�
 - **agent_name の食い違い（u08）**: put_file / get_file と resubmit_request でも、エージェント用トークンならトークンの名前に置き換えて `warning` を返す（どちらも必ず人の承認を通る）。
 - **作業フォルダ（u10）× ファイル転送（u04）**: put_file / get_file の相対パスは SFTP のログインフォルダからで、接続先の作業フォルダ（`workDir`）は使わない。
 
+## integrate（adb の接続先との組み合わせ・v1.04）
+
+feat/adb（phase8-adb.md）を v1.04 に取り込んだときに決めたこと。
+
+- **データベース**: u03〜u10 は表・列を足すだけで版を上げていなかった。adb が v6 に上げるので、v1.04 の移行は **v5 → v6 の 1 段**（`addColumnIfMissing` で adb の 3 列と u03〜u10 の表・列をまとめて足す。移行前に `*.bak-v5` を作る）。v6 の DB は v1.03 では開けない（従来どおり「新しいバージョン（v6）」で止まる）。
+- **自動通過（u03）× adb**: 判定は adb の規則（`classifyRiskFor`）。High は従来どおり通さない。`adb_install` / `adb_push`（端末へ書き込む指令）は u04 のファイル転送と同じく自動通過の対象外で、その要求から自動通過も設定できない（`auto_unsupported`）。`RequireApprovalSudo` は adb の判定（`commandUsesSudoFor`）で見る。`risk_reasons` も adb の規則から出す（指令ごとの理由、Android の命令は「Android の pm は High（adb の規則）」の形）。
+- **ファイル転送（u04）× adb**: `put_file` / `get_file` は SFTP なので SSH だけ。adb の接続先では `adb_not_supported`（`adb_push` / `adb_pull` を案内）。
+- **期限（u05）× adb**: `adb_*` も `approval_ttl` を受け付ける。中身を送った `adb_install`（`apk_base64`）/ `adb_push`（`content_base64`）は中身を 24 時間（`adbFileTTL`）しか持たないので、承認待ちの期限を 24 時間に切り詰めて `notice` で知らせ、`resubmit_request` は `not_resubmittable`（put_file と同じ）。パス指定の指令と adb shell は出し直せる。出し直しの risk は接続先の種類に合わせて判定し直す（以前は SSH の規則で判定していた）。
+- **非ゼロ終了（u06）× adb**: adb の終了コードが非ゼロなら `exit_nonzero` → `outcome=completed`。adb の不在・端末の未接続などは `gate_failed`。Android 6 以前の端末は `adb shell` が端末側の終了コードを返さない（shell_v2 が無い）ので 0 になり得る。ツールの説明と README に書いた。
+- **件名（u07）・agent_name（u08）× adb**: `adb_*` は `execute_command` を通るので `title` / `purpose` と agent_name の置き換え（`warning`・承認省略しない）がそのまま効く。スキーマにも足した。
+- **request_id（u09）× adb**: `adb_fetch_artifact` も get_request_status と同じ前方一致で引ける（複数当たれば `ambiguous_request_id`）。同じ client_request_id で別の adb 操作を送ると `idempotency_conflict`（アップロードは SHA-256 で名前が決まるので、同じ中身の再送は同じ指令になり deduplicated）。
+- **作業フォルダ・環境（u10）× adb**: SSH だけ。adb の接続先では保存時に空にし（`normalizeConnEnv`）、設定ファイルに書くと誤り、編集画面にも欄を出さない。`list_hosts` の adb の行は `cwd` などを返さず `ai_session_available: false`。
+
+- **テスト**: `integrate_adb_ux_test.go`（`TestMigrateV103DatabaseToV6`＝v1.03 の実コードで作った `testdata/v1.03.sqlite` を開いて v6 にし、新規の v6 と表・列が一致すること・バックアップ・旧行の読み込み、`TestNewerDatabaseStillRefused`、`TestADBConnAutoApprovalRules`、`TestFileTransferRefusesADBHost`、`TestADBResubmitRules`、`TestADBExitCodeOutcome`、`TestADBToolsTitlePurposeAgentName`、`TestADBFetchArtifactByPrefix`、`TestADBIgnoresConnEnv`）、frontend `editor.test.js`（adb の行に作業フォルダの欄を出さず、空で送る）。v1.03 の実バイナリが移行後の DB を「新しいバージョン（v6）」で拒み、`*.bak-v5` なら開けることは手で確かめた。

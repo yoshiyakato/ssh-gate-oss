@@ -3,7 +3,7 @@ vi.mock('../wailsjs/go/main/App', () => ({
   SaveConnection: vi.fn(), TestConnectionConfig: vi.fn(), DisconnectConnection: vi.fn(),
   DeleteConnection: vi.fn(), ListSerialPorts: vi.fn(async () => []),
   GetHostKeyInfo: vi.fn(async (id) => ({ connId: id, address: 'h:22', known: false, keys: [] })), ResetHostKey: vi.fn(),
-  TestConnectionWithPassphraseSave: vi.fn(),
+  TestConnectionWithPassphraseSave: vi.fn(), ListADBDevices: vi.fn(),
 }));
 import * as App from '../wailsjs/go/main/App';
 import { mergeI18n, interpolate } from './model.js';
@@ -513,5 +513,64 @@ describe('editor workDir / PATH / env (u10)', () => {
     const input = document.querySelector('#connection-form [name=workDir]');
     expect(input.classList.contains('is-invalid')).toBe(true);
     expect(document.querySelector('[data-field-error=workDir]').textContent).toContain('絶対パス');
+  });
+});
+
+describe('editor adb (phase8-adb.md §9)', () => {
+  const adb = () => ({ id: 'D', name: 'tc52', type: 'ADB', host: '', port: 22, user: '', authMethod: 'SSH鍵認証', credential: '', tags: [], description: '', connectTimeout: 10, commandTimeout: 30, adbPath: '', adbSerial: '20123B4567', adbTransport: '' });
+  const form = () => document.querySelector('#connection-form');
+  const change = async (name, value) => { const el = form().querySelector(`[name="${name}"]`); el.value = value; await E.handleEditorChange({ target: el }, ctx); };
+  const submit = () => E.handleEditorSubmit({ target: form(), preventDefault() {} }, ctx);
+  beforeEach(() => { App.SaveConnection.mockReset(); App.ListADBDevices.mockReset(); });
+
+  it('an adb connection shows the device fields, no SSH fields and no terminal button', async () => {
+    state.data.connections.push(adb()); E.reconcileEditor(state);
+    await E.selectConnection('D', ctx);
+    expect(form().querySelector('[name=adbSerial]').value).toBe('20123B4567');
+    expect(form().querySelector('[name=host]')).toBe(null);
+    expect(form().querySelector('[name=type]').value).toBe('ADB');
+    expect(document.querySelector('#editor-hostkey')).toBe(null);
+    expect(document.querySelector('[data-action=edit-open-terminal]').disabled).toBe(true);
+    expect(document.querySelector('[data-action=edit-select][data-conn-id=D]').textContent).toContain('ADB');
+  });
+
+  it('switching SSH to ADB and saving sends only adb fields', async () => {
+    await change('type', 'ADB');
+    expect(form().querySelector('[name=adbSerial]')).not.toBe(null);
+    await change('adbSerial', 'FZN1A00123');
+    App.SaveConnection.mockResolvedValue({ ok: true, id: 'A', message: 'saved' });
+    await submit();
+    const sent = App.SaveConnection.mock.calls[0][0];
+    expect(sent).toMatchObject({ type: 'ADB', host: '', user: '', credential: '', adbSerial: 'FZN1A00123', adbPath: '', adbTransport: '', mcpFirstTrust: false });
+  });
+
+  it('detect lists every attached device; with one device it fills the empty serial', async () => {
+    state.data.connections.push({ ...adb(), adbSerial: '' }); E.reconcileEditor(state);
+    await E.selectConnection('D', ctx);
+    App.ListADBDevices.mockResolvedValue({ ok: true, devices: [{ serial: '20123B4567', state: 'device', model: 'TC52' }, { serial: 'FZN1A00123', state: 'device', model: 'FZ_N1' }] });
+    await E.handleEditorClick({ target: document.querySelector('[data-action=edit-adb-detect]') }, ctx);
+    expect(App.ListADBDevices).toHaveBeenCalledWith('');
+    expect([...document.querySelectorAll('#editor-adb-devices option')].map((o) => o.value)).toEqual(['20123B4567', 'FZN1A00123']);
+    expect(document.querySelector('#editor-adb-detect').textContent).toContain('FZ_N1');
+    expect(form().querySelector('[name=adbSerial]').value).toBe('');
+    App.ListADBDevices.mockResolvedValue({ ok: true, devices: [{ serial: '20123B4567', state: 'device', model: 'TC52' }] });
+    await E.handleEditorClick({ target: document.querySelector('[data-action=edit-adb-detect]') }, ctx);
+    expect(form().querySelector('[name=adbSerial]').value).toBe('20123B4567');
+  });
+
+  it('SSH and serial payloads carry no adb keys', () => {
+    expect('adbSerial' in E.connectionPayload(saved()[0])).toBe(false);
+    expect(E.connectionPayload({ ...adb(), authMethod: 'パスワード保管', credential: 'x', host: 'h' })).toMatchObject({ type: 'ADB', host: '', credential: '', authMethod: 'SSH鍵認証' });
+    expect(E.normalizeType('adb')).toBe('ADB');
+  });
+
+  it('adb rows get no workDir / PATH / env fields and send them empty (u10 is SSH only)', async () => {
+    state.data.connections.push({ ...adb(), workDir: '/sdcard', pathPrepend: ['/x'], env: ['A=1'] }); E.reconcileEditor(state);
+    await E.selectConnection('D', ctx);
+    expect(form().querySelector('[name=workDir]')).toBe(null);
+    expect(form().querySelector('[name=pathPrepend]')).toBe(null);
+    expect(document.querySelector('#editor-env-section')).toBe(null);
+    expect(E.connectionPayload({ ...adb(), workDir: '/sdcard', pathPrepend: ['/x'], env: ['A=1'] }))
+      .toMatchObject({ type: 'ADB', workDir: '', pathPrepend: [], env: [] });
   });
 });

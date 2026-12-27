@@ -439,6 +439,10 @@ func (a *App) queueTransfer(agentName, host, reason, clientRequestID string, tim
 	if conn.connectionType() == "Serial" {
 		return toolError("serial_not_supported", "serial connections are interactive-only; not executable via MCP", nil), nil
 	}
+	if conn.isADB() {
+		// put_file / get_file are SFTP; an adb device has its own tools.
+		return toolError("adb_not_supported", "put_file / get_file are for SSH (SFTP) connections only; for a type=adb connection use adb_push / adb_pull", nil), nil
+	}
 	if transfer.Direction == transferPut && a.pendingPutCount() >= maxPendingPuts {
 		return toolError("server_busy", fmt.Sprintf("too many put_file requests are waiting for approval (max %d); retry later", maxPendingPuts),
 			map[string]any{"retry_after_ms": busyRetryAfter.Milliseconds()}), nil
@@ -534,6 +538,11 @@ func (a *App) executeRequest(parent context.Context, conn Connection, req Comman
 func (a *App) executeTransfer(parent context.Context, conn Connection, req CommandRequest, timeoutOverride int, credTimeout time.Duration) (commandResult, error) {
 	if conn.connectionType() == "Serial" {
 		return commandResult{}, errors.New("serial connections are interactive-only")
+	}
+	if conn.isADB() {
+		// Not reachable through put_file / get_file (refused at request
+		// time); a connection edited to adb while a transfer waited.
+		return commandResult{}, newADBError("adb_invalid", "put_file / get_file は SSH の接続先だけです。adb では adb_push / adb_pull を使ってください")
 	}
 	t := *req.Transfer
 	if t.Direction == transferPut && req.TransferContent == nil {

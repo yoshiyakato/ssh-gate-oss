@@ -32,9 +32,10 @@ const (
 var errAIWorkDirMissing = errors.New("接続先の作業フォルダ（workDir）に移動できません / cannot cd to the connection's workDir")
 
 // normalizeConnEnv trims the three fields and drops empty entries. Serial
-// rows never keep them.
+// and adb rows never keep them (u10 is SSH only: an adb shell has no login
+// shell profile of ours to prepend to).
 func normalizeConnEnv(conn *Connection) {
-	if conn.connectionType() == "Serial" {
+	if !conn.hasSSH() {
 		conn.WorkDir, conn.PathPrepend, conn.Env = "", []string{}, []string{}
 		return
 	}
@@ -136,7 +137,7 @@ func connEnvNames(conn Connection) []string {
 // per element, without separators. Invalid entries (which saving refuses)
 // are skipped rather than written.
 func connEnvStatements(conn Connection) []string {
-	if conn.connectionType() == "Serial" {
+	if !conn.hasSSH() {
 		return nil
 	}
 	var out []string
@@ -167,7 +168,7 @@ func connEnvStatements(conn Connection) []string {
 
 // connWorkDirOf is WorkDir when it is usable, else "".
 func connWorkDirOf(conn Connection) string {
-	if conn.connectionType() == "Serial" || !validConnPath(conn.WorkDir) {
+	if !conn.hasSSH() || !validConnPath(conn.WorkDir) {
 		return ""
 	}
 	return conn.WorkDir

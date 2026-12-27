@@ -643,6 +643,9 @@ func (a *App) hostKeyConnection(connID string) (Connection, error) {
 	if conn.connectionType() == "Serial" {
 		return Connection{}, errors.New("シリアル接続にはホスト鍵がありません")
 	}
+	if conn.isADB() {
+		return Connection{}, errors.New("adb の接続先にはホスト鍵がありません")
+	}
 	return conn, nil
 }
 

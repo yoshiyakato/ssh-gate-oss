@@ -340,6 +340,16 @@ describe('renderCommandsPage', () => {
     expect(root.querySelector('#approval-target').textContent).toContain('IDの無い古い要求');
   });
 
+  it('an adb target shows the device fingerprint and no host key row (phase8-adb.md)', async () => {
+    state.data.requests = [request('R1')];
+    backend.target = okTarget({ type: 'ADB', requestedFp: 'adb:20123B4567', currentFp: 'adb:20123B4567', hostKey: { known: false, keys: [] } });
+    await render();
+    expect(root.querySelector('#approval-target').textContent).toContain('(ADB)');
+    expect(root.querySelector('.approval-fp-current').textContent).toBe('adb:20123B4567');
+    expect(root.querySelector('.approval-hostkey-unknown')).toBeNull();
+    expect(root.querySelector('[data-action="approve-command"]').disabled).toBe(false);
+  });
+
   it('disables approve for an older request without a recorded target (N21)', async () => {
     for (const lang of ['ja', 'en']) {
       makeCtx(lang);
