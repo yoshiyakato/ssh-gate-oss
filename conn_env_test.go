@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -82,6 +83,12 @@ func TestWrapCommandForConn(t *testing.T) {
 // workDir, PATH and the variables are set, and a missing workDir stops the
 // command (exit 201) instead of running it elsewhere.
 func TestWrapCommandForConnInPOSIXShell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// The wrapper targets the remote POSIX shell. On a Windows runner "sh"
+		// is MSYS, which rewrites paths (/c/Users/...) and PATH, so the exact
+		// output this test pins cannot match there; Linux and macOS run it.
+		t.Skip("MSYS sh rewrites paths and PATH")
+	}
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")

@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -150,9 +152,15 @@ func TestADBForcedHighBypassStillQueuesInstallUninstallLocalPush(t *testing.T) {
 		t.Fatalf("max risk: %+v", r)
 	}
 	apk := base64.StdEncoding.EncodeToString([]byte("PK\x03\x04 fake apk"))
+	// A real absolute path on every OS (Windows has no /etc/hostname).
+	local := filepath.Join(t.TempDir(), "hostname")
+	if err := os.WriteFile(local, []byte("h\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	localJSON, _ := json.Marshal(local)
 	calls := map[string]string{
 		"adb_uninstall":        `{"host":"tc52","package":"com.example.app"}`,
-		"adb_push":             `{"host":"tc52","local_path":"/etc/hostname","remote_path":"/sdcard/h"}`,
+		"adb_push":             `{"host":"tc52","local_path":` + string(localJSON) + `,"remote_path":"/sdcard/h"}`,
 		"adb_install (base64)": `{"host":"tc52","apk_base64":"` + apk + `"}`,
 	}
 	for label, args := range calls {
