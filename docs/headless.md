@@ -254,3 +254,5 @@ docker run -d --name ssh-gete \
 | ログインしてもすぐログイン画面に戻る | ブラウザでこのサイトのデータ（localStorage）が禁止されていないか |
 | Docker で「ロックを取れません」や EACCES で止まる | `/data` に bind mount したホストのディレクトリが uid 65532 のものか |
 | タブを増やすと固まる | 平文 HTTP の同時接続数の制限。TLS にする |
+| MCP の `get_request_status` が `not_found` を返す | ID の末尾が欠けていないか（一意に決まる前方一致なら引けます。`REQ-<13桁の時刻>-` までは必要）。要求を作ったときと同じエージェント用トークンで呼んでいるか（別のトークンで作った要求は `not_found` になります）。`client_request_id` を付けていれば `get_command_history` の `client_request_id` で引けます。GUI 版でも同じです |
+| `execute_command` が `idempotency_conflict` を返す | 24 時間以内に同じ `client_request_id` を別の接続先かコマンドで使っています。新しいコマンドには新しい値を付けてください（`existing_request_id` が先の要求です）。同じ接続先・同じコマンドの再送なら既存の要求が `deduplicated: true` で返ります |

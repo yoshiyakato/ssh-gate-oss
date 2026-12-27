@@ -80,7 +80,12 @@ go test ./...   # バックエンドのテスト
 | `list_hosts` | 登録済み接続先の一覧（`type` で SSH/Serial を判別） |
 | `execute_command` | 実行要求を承認キューへ登録（シリアル接続先は実行不可） |
 | `request_command_execution` | 同上 |
-| `get_command_history` | 承認キューと履歴を取得 |
+| `get_request_status` | 要求の状態と結果を取得（`wait_seconds` で待てる） |
+| `get_command_history` | 承認キューと履歴を取得（`client_request_id` で絞り込める） |
+
+`get_request_status` の `request_id` は、末尾が欠けていても一意に決まる前方一致（`REQ-<13桁の時刻>-` を含む）なら引けます（`resolved_from` に元の値。複数当たると `ambiguous_request_id`）。見つからないときは `not_found` に理由の候補（`hint`）が付きます。エージェント用トークンでは、別のトークンで作った要求は見えません。
+
+`execute_command` の `client_request_id` は 24 時間有効な冪等キーです。同じ接続先・同じコマンドの再送は既存の要求を `deduplicated: true` で返し、接続先かコマンドが違うと `idempotency_conflict` になります。GUI 版・headless 版とも同じです。
 
 > シリアル接続先は対話 GUI 専用で、MCP からは実行できません。
 
